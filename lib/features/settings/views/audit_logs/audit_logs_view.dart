@@ -1,374 +1,160 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:oftal_web/core/theme/app_colors.dart';
+import 'package:go_router/go_router.dart';
+import 'package:oftal_web/core/theme/theme.dart';
 import 'package:oftal_web/features/settings/viewmodels/audit_logs_provider.dart';
-import 'package:oftal_web/shared/models/audit_log_model.dart';
-import 'package:oftal_web/shared/widgets/widgets.dart';
+import 'package:oftal_web/shared/ui/ui.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
-import 'package:timeago/timeago.dart' as timeago;
 
-class AuditLogsView extends ConsumerWidget {
+const _actionLabels = {
+  'create_resin': 'Crear resina',
+  'update_resin': 'Editar resina',
+  'delete_resin': 'Eliminar resina',
+  'archive_resin': 'Archivar resina',
+  'create_mount': 'Crear armazón',
+  'update_mount': 'Editar armazón',
+  'delete_mount': 'Eliminar armazón',
+  'archive_mount': 'Archivar armazón',
+  'create_sale': 'Crear venta',
+  'delete_sale': 'Eliminar venta',
+  'change_date': 'Cambiar fecha',
+  'register_payment': 'Registrar pago',
+};
+
+/// `{a: 1, b: 2}` → "a: 1 · b: 2".
+String _detail(Map<String, dynamic> d) {
+  final t = d.entries.map((e) => '${e.key}: ${e.value is Map || e.value is List ? jsonEncode(e.value) : e.value}').join(' · ');
+  return t.isEmpty ? '—' : t;
+}
+
+/// Auditoría (= `audit-logs.page` de Angular).
+class AuditLogsView extends ConsumerStatefulWidget {
   const AuditLogsView({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final state = ref.watch(auditLogsProvider);
-    final notifier = ref.read(auditLogsProvider.notifier);
-
-    return Padding(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        spacing: 16,
-        children: [
-          // ─── Header ──────────────────────────────────────
-          Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  spacing: 4,
-                  children: [
-                    const Text(
-                      'Registro de auditoría',
-                      style: TextStyle(
-                        fontSize: 22,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.zinc900,
-                      ),
-                    ),
-                    Text(
-                      'Historial de cambios realizados en el sistema',
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: Colors.grey.shade500,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              ShadButton.outline(
-                size: ShadButtonSize.sm,
-                onPressed: notifier.clearFilters,
-                child: const Row(
-                  spacing: 6,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.filter_alt_off_outlined, size: 14),
-                    Text('Limpiar filtros'),
-                  ],
-                ),
-              ),
-            ],
-          ),
-
-          // ─── Filters ─────────────────────────────────────
-          ShadCard(
-            padding: const EdgeInsets.all(16),
-            child: Wrap(
-              spacing: 12,
-              runSpacing: 12,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                SizedBox(
-                  width: 200,
-                  child: ShadSelect<String>(
-                    placeholder: const Text('Filtrar por acción'),
-                    onChanged: (v) => notifier.setActionFilter(v),
-                    options: const [
-                      ShadOption(
-                        value: 'create_sale',
-                        child: Text('Creó venta'),
-                      ),
-                      ShadOption(
-                        value: 'delete_sale',
-                        child: Text('Eliminó venta'),
-                      ),
-                      ShadOption(
-                        value: 'register_payment',
-                        child: Text('Registró abono'),
-                      ),
-                      ShadOption(
-                        value: 'change_date',
-                        child: Text('Cambio de fecha'),
-                      ),
-                      ShadOption(
-                        value: 'create_mount',
-                        child: Text('Creó montura'),
-                      ),
-                      ShadOption(
-                        value: 'update_mount',
-                        child: Text('Editó montura'),
-                      ),
-                      ShadOption(
-                        value: 'delete_mount',
-                        child: Text('Eliminó montura'),
-                      ),
-                    ],
-                    selectedOptionBuilder: (ctx, v) =>
-                        Text(_actionFilterLabel(v)),
-                  ),
-                ),
-                SizedBox(
-                  width: 220,
-                  child: ShadInput(
-                    placeholder: const Text('Filtrar por usuario'),
-                    leading: const Icon(Icons.person_outline, size: 14),
-                    onChanged: notifier.setUserFilter,
-                  ),
-                ),
-              ],
-            ),
-          ),
-
-          // ─── Table ───────────────────────────────────────
-          Expanded(
-            child: PagedListCard<AuditLogModel>(
-              items: state.logs,
-              isLoading: state.isLoading,
-              emptyLabel: 'Sin registros de auditoría',
-              emptyIcon: Icons.history_rounded,
-              itemBuilder: (_, log) => _LogTile(log: log),
-            ),
-          ),
-
-          // ─── Pagination ──────────────────────────────────
-          ListPaginationBar(
-            label: 'Página ${state.pageNumber}',
-            canPrev: state.offset > 0 && !state.isLoading,
-            canNext: state.hasMore && !state.isLoading,
-            onPrev: notifier.prevPage,
-            onNext: notifier.nextPage,
-          ),
-        ],
-      ),
-    );
-  }
+  ConsumerState<AuditLogsView> createState() => _AuditLogsViewState();
 }
 
-String _actionFilterLabel(String v) => switch (v) {
-      'create_sale' => 'Creó venta',
-      'delete_sale' => 'Eliminó venta',
-      'register_payment' => 'Registró abono',
-      'change_date' => 'Cambio de fecha',
-      'create_mount' => 'Creó montura',
-      'update_mount' => 'Editó montura',
-      'delete_mount' => 'Eliminó montura',
-      _ => v,
-    };
+class _AuditLogsViewState extends ConsumerState<AuditLogsView> {
+  final _text = TextEditingController();
 
-IconData _actionIcon(String action) => switch (action) {
-      'create_sale' => Icons.point_of_sale_outlined,
-      'delete_sale' => Icons.remove_shopping_cart_outlined,
-      'register_payment' => Icons.payments_outlined,
-      'change_date' => Icons.edit_calendar_outlined,
-      'create_mount' => Icons.add_box_outlined,
-      'update_mount' => Icons.edit_outlined,
-      'delete_mount' => Icons.delete_outline,
-      _ => Icons.history_rounded,
-    };
+  @override
+  void initState() {
+    super.initState();
+    // "Ver auditoría" de Usuarios llega con ?q=<correo>.
+    final q = GoRouter.of(context).routeInformationProvider.value.uri.queryParameters['q'];
+    if (q != null && q.isNotEmpty) {
+      _text.text = q;
+      Future.microtask(() => ref.read(auditLogsProvider.notifier).search(q));
+    }
+  }
 
-class _LogTile extends StatelessWidget {
-  const _LogTile({required this.log});
-  final AuditLogModel log;
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-      child: Row(
-        spacing: 14,
-        children: [
-          // ─ Ícono ───────────────────────────────────────
-          Container(
-            width: 36,
-            height: 36,
-            decoration: BoxDecoration(
-              color: AppColors.primaryBg,
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Icon(
-              _actionIcon(log.action),
-              size: 16,
-              color: AppColors.primary,
-            ),
-          ),
+    final st = ref.watch(auditLogsProvider);
+    final n = ref.read(auditLogsProvider.notifier);
+    final c = context.colors;
+    final s = st.stats;
+    final wide = MediaQuery.sizeOf(context).width >= 900;
+    final dt = DateFormat('dd/MM/yyyy HH:mm');
+    final kpis = [
+      StatCard(label: 'Registros', value: s == null ? '—' : '${s.total}', icon: LucideIcons.shieldCheck),
+      StatCard(label: 'Más antiguo', value: s?.oldest == null ? '—' : DateFormat('dd/MM/yyyy').format(s!.oldest!), icon: LucideIcons.clock, tone: StatTone.info),
+      StatCard(
+        label: 'Por limpiar (> 3 meses)',
+        value: s == null ? '—' : '${s.pendingCleanup}',
+        icon: LucideIcons.trash2,
+        tone: StatTone.warning,
+        caption: 'El cron las borra el 1.° de cada mes.',
+      ),
+    ];
 
-          // ─ Info ────────────────────────────────────────
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              spacing: 3,
-              children: [
-                Row(
-                  spacing: 8,
+    return SingleChildScrollView(
+      padding: EdgeInsets.all(MediaQuery.sizeOf(context).width >= 768 ? 24 : 16),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: AppSizes.contentMax),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: AppSpace.s4,
+            children: [
+              wide
+                  ? IntrinsicHeight(child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 12, children: [for (final k in kpis) Expanded(child: k)]))
+                  : Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 12, children: kpis),
+              SectionCard(
+                padding: const EdgeInsets.all(AppSpace.s4),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  spacing: 12,
                   children: [
-                    Text(
-                      log.userEmail,
-                      style: const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.zinc900,
-                      ),
-                    ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 7,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: AppColors.primaryBg,
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                      child: Text(
-                        log.actionLabel,
-                        style: const TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.primary,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                Text(
-                  switch (log.entity) {
-                    'mount' => log.summary,
-                    'payment' => 'Remisión ${log.entityId}',
-                    _ => 'Folio ${log.entityId}',
-                  },
-                  style: const TextStyle(
-                    fontSize: 12,
-                    color: AppColors.zinc500,
-                  ),
-                ),
-                if (log.isValueChange)
-                  Row(
-                    spacing: 6,
-                    children: [
-                      _Chip(log.oldValue, isNew: false),
-                      const Icon(
-                        Icons.arrow_forward_rounded,
-                        size: 12,
-                        color: AppColors.zinc500,
-                      ),
-                      _Chip(log.newValue, isNew: true),
-                    ],
-                  ),
-
-                // Update mount → per-field before→after diff
-                if (log.action == 'update_mount')
-                  ...log.mountChanges.map(
-                    (c) => Padding(
-                      padding: const EdgeInsets.only(top: 2),
-                      child: Row(
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
                         spacing: 6,
                         children: [
-                          Text(
-                            '${c.label}:',
-                            style: const TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
-                              color: AppColors.zinc600,
-                            ),
+                          Text('Buscar', style: AppText.label.copyWith(color: c.foreground)),
+                          ShadInput(
+                            controller: _text,
+                            placeholder: const Text('Acción, entidad, ID o correo'),
+                            leading: Icon(LucideIcons.search, size: 16, color: c.mutedForeground),
+                            onSubmitted: (_) => n.search(_text.text),
                           ),
-                          _Chip(c.oldValue.isEmpty ? '—' : c.oldValue,
-                              isNew: false),
-                          const Icon(
-                            Icons.arrow_forward_rounded,
-                            size: 12,
-                            color: AppColors.zinc500,
-                          ),
-                          _Chip(c.newValue.isEmpty ? '—' : c.newValue,
-                              isNew: true),
                         ],
                       ),
                     ),
-                  ),
-
-                // Create / delete mount → full field list (what was added/removed)
-                if (log.action == 'create_mount' ||
-                    log.action == 'delete_mount')
-                  Padding(
-                    padding: const EdgeInsets.only(top: 4),
-                    child: Wrap(
-                      spacing: 6,
-                      runSpacing: 4,
-                      children: log.mountFields
-                          .map((f) => FieldChip(label: f.label, value: f.value))
-                          .toList(),
-                    ),
-                  ),
-
-                // Sale / payment → recorded field chips
-                if (log.infoChips.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 4),
-                    child: Wrap(
-                      spacing: 6,
-                      runSpacing: 4,
-                      children: log.infoChips
-                          .map((f) => FieldChip(label: f.label, value: f.value))
-                          .toList(),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-
-          // ─ Fecha ───────────────────────────────────────
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            spacing: 2,
-            children: [
-              Text(
-                timeago.format(log.createdAt, locale: 'es'),
-                style: const TextStyle(
-                  fontSize: 11,
-                  color: AppColors.zinc400,
+                    ShadButton(onPressed: () => n.search(_text.text), child: const Text('Buscar')),
+                  ],
                 ),
               ),
-              Text(
-                _formatDate(log.createdAt),
-                style: const TextStyle(
-                  fontSize: 10,
-                  color: AppColors.zinc300,
+              if (st.error != null) FormError(st.error!),
+              if (st.loaded && st.items.isEmpty && st.error == null)
+                const SectionCard(
+                  padding: EdgeInsets.zero,
+                  child: EmptyStateView(icon: LucideIcons.shieldCheck, title: 'Sin registros', text: 'No hay movimientos con este filtro.'),
+                )
+              else
+                AppTable(
+                  busy: st.loading && st.loaded,
+                  columns: const [
+                    AppColumn('Fecha', flex: 2),
+                    AppColumn('Acción', flex: 2),
+                    AppColumn('Entidad', flex: 3),
+                    AppColumn('Usuario', flex: 3),
+                    AppColumn('Detalle', flex: 6),
+                  ],
+                  rows: !st.loaded
+                      ? [for (var i = 0; i < 8; i++) const [Skeleton(width: 96, height: 12), Skeleton(width: 112, height: 12), Skeleton(width: 80, height: 12), Skeleton(width: 144, height: 12), Skeleton(width: 224, height: 12)]]
+                      : [
+                          for (final e in st.items)
+                            [
+                              Text(dt.format(e.createdAt)),
+                              Text(_actionLabels[e.action] ?? e.action, style: const TextStyle(fontWeight: FontWeight.w500)),
+                              Text.rich(
+                                TextSpan(children: [
+                                  TextSpan(text: '${e.entity} '),
+                                  TextSpan(text: '#${e.entityId}', style: TextStyle(color: c.mutedForeground)),
+                                ]),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              Text(e.userEmail.isEmpty ? '—' : e.userEmail, overflow: TextOverflow.ellipsis, style: TextStyle(color: c.mutedForeground)),
+                              Tooltip(
+                                message: _detail(e.detail),
+                                child: Text(_detail(e.detail), maxLines: 1, overflow: TextOverflow.ellipsis, style: AppText.caption.copyWith(color: c.mutedForeground)),
+                              ),
+                            ],
+                        ],
+                  footer: st.loaded ? Paginator(page: st.page, pageSize: st.pageSize, total: st.total, onPage: n.goToPage, onPageSize: n.changePageSize) : null,
                 ),
-              ),
             ],
           ),
-        ],
-      ),
-    );
-  }
-
-  String _formatDate(DateTime dt) {
-    return '${dt.day.toString().padLeft(2, '0')}/'
-        '${dt.month.toString().padLeft(2, '0')}/'
-        '${dt.year} ${dt.hour.toString().padLeft(2, '0')}:'
-        '${dt.minute.toString().padLeft(2, '0')}';
-  }
-}
-
-class _Chip extends StatelessWidget {
-  const _Chip(this.text, {required this.isNew});
-  final String text;
-  final bool isNew;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-        color: isNew ? AppColors.successBg : AppColors.zinc100,
-        borderRadius: BorderRadius.circular(5),
-      ),
-      child: Text(
-        text,
-        style: TextStyle(
-          fontSize: 11,
-          fontWeight: FontWeight.w600,
-          color: isNew ? AppColors.successDark : AppColors.zinc600,
         ),
       ),
     );

@@ -2,7 +2,6 @@ import 'package:intl/intl.dart';
 import 'package:oftal_web/core/data/providers/infrastructure_providers.dart';
 import 'package:oftal_web/core/enums/enums.dart';
 import 'package:oftal_web/features/settings/viewmodels/payments_report_state.dart';
-import 'package:oftal_web/shared/models/expense_model.dart';
 import 'package:oftal_web/shared/models/snackbar_config_model.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
@@ -28,17 +27,11 @@ class PaymentsReport extends _$PaymentsReport {
     state = state.copyWith(isLoading: true, payments: [], expenses: []);
     final (from, to) = _currentRange();
 
-    final paymentsResult = await ref
+    final result = await ref
         .read(paymentRepositoryProvider)
-        .getPaymentsByDateRange(from, to);
-    final expensesResult = await ref
-        .read(expenseRepositoryProvider)
-        .getExpensesByDateRange(from, to);
+        .getPaymentsReport(from: from, to: to, branch: state.selectedSucursal);
 
-    List<ExpenseModel> expenses = [];
-    expensesResult.fold((_) {}, (list) => expenses = list);
-
-    paymentsResult.fold(
+    result.fold(
       (failure) => state = state.copyWith(
         isLoading: false,
         errorMessage: failure.message,
@@ -47,10 +40,10 @@ class PaymentsReport extends _$PaymentsReport {
           type: SnackbarEnum.error,
         ),
       ),
-      (payments) => state = state.copyWith(
+      (report) => state = state.copyWith(
         isLoading: false,
-        payments: payments,
-        expenses: expenses,
+        payments: report.payments,
+        expenses: report.expenses,
       ),
     );
   }
@@ -84,6 +77,8 @@ class PaymentsReport extends _$PaymentsReport {
 
   void selectSucursal(String? sucursal) {
     state = state.copyWith(selectedSucursal: sucursal);
+    // La sucursal la aplica el servidor (el supervisor siempre recibe la suya).
+    loadPayments();
   }
 
   void clearErrorMessage() {

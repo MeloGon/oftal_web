@@ -11,7 +11,10 @@ class SellerRemoteDataSourceImpl implements SellerRemoteDataSource {
 
   @override
   Future<List<SellerModel>> getSellers() async {
-    final response = await client.from('vendedores').select();
+    final response = await client
+        .from('vendedores')
+        .select('id, nombre')
+        .order('nombre', ascending: true);
     return response.map((json) => SellerModel.fromJson(json)).toList();
   }
 }

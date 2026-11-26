@@ -8,7 +8,7 @@ part 'seller_model.g.dart';
 class SellerModel with _$SellerModel {
   @JsonKey(name: 'id', includeFromJson: true, includeToJson: true)
   final int id;
-  @JsonKey(name: 'NOMBRE', includeFromJson: true, includeToJson: true)
+  @JsonKey(name: 'nombre', defaultValue: '')
   final String name;
 
   SellerModel({

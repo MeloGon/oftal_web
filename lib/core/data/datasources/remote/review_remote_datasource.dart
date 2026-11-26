@@ -2,57 +2,84 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:oftal_web/shared/models/shared_models.dart';
 
 abstract class ReviewRemoteDataSource {
-  Future<List<ReviewModel>> getReviewsByPatient(String patientName);
+  Future<List<ReviewModel>> getReviewsByPatient(String patientId);
   Future<void> insertReview(ReviewModel review);
   Future<void> updateReview(ReviewModel review);
+  Future<void> deleteReview(String id);
 }
 
 class ReviewRemoteDataSourceImpl implements ReviewRemoteDataSource {
   final SupabaseClient client;
   ReviewRemoteDataSourceImpl(this.client);
 
+  /// Por `paciente_id`, no por nombre: con `ilike` salían las de otros pacientes con
+  /// nombre parecido.
   @override
-  Future<List<ReviewModel>> getReviewsByPatient(String patientName) async {
+  Future<List<ReviewModel>> getReviewsByPatient(String patientId) async {
     final response = await client
         .from('revisiones')
-        .select()
-        .ilike('"PACIENTE"', '%$patientName%');
+        .select(reviewColumns)
+        .eq('paciente_id', patientId)
+        .order('fecha', ascending: false)
+        .order('id', ascending: false);
     return response.map((json) => ReviewModel.fromJson(json)).toList();
   }
 
   @override
   Future<void> insertReview(ReviewModel review) async {
+    // Sin id: lo asigna la secuencia. La DB exige paciente_id en revisiones nuevas.
     await client.from('revisiones').insert(review.toJson());
   }
 
+  /// Solo las medidas: paciente, sucursal y fecha no se editan.
   @override
   Future<void> updateReview(ReviewModel review) async {
-    await client.from('revisiones').update({
-      'MOTIVO DE CONSULTA': review.reasonConsult,
-      'HISTORIA CLINICA': review.clinicHistory,
-      'OD ESF': review.odEsf,
-      'OD CIL': review.odCil,
-      'OD EJE': review.odEje,
-      'OD AV': review.odAv,
-      'OI ESF': review.oiEsf,
-      'OI CIL': review.oiCil,
-      'OI EJE': review.oiEje,
-      'OI AV': review.oiAv,
-      'ADD': review.add,
-      'OBSERVACIONES': review.observation,
-      'DIP': review.dip,
-      'OD CB LC': review.odCbLc,
-      'OD DIAM LC': review.odDiamLc,
-      'OI CB LC': review.oiCbLc,
-      'OI DIAM LC': review.oiDiamLc,
-      'TIPO DE GRADUACION': review.graduationType,
-      'AV SIN RX OD LEJOS': review.avSinRxOdLejos,
-      'AV SIN RX OI LEJOS': review.avSinRxOiLejos,
-      'AV SIN RX OD CERCA': review.avSinRxOdCerca,
-      'AV SIN RX OI CERCA': review.avSinRxOiCerca,
-      'AV CON RX OD CERCA': review.avConRxOdCerca,
-      'AV CON RX OI CERCA': review.avConRxOiCerca,
-      'DIAGNOSTICO OPTOMETRICO': review.optometricDiagnosis,
-    }).eq('ID REFRACCION', review.idReview);
+    // .select() devuelve las filas cambiadas: si RLS lo impide no hay error, solo 0 filas.
+    final rows = await client
+        .from('revisiones')
+        .update({
+          'motivo_consulta': review.reasonConsult,
+          'historia_clinica': review.clinicHistory,
+          'od_esf': review.odEsf,
+          'od_cil': review.odCil,
+          'od_eje': review.odEje,
+          'od_av': review.odAv,
+          'oi_esf': review.oiEsf,
+          'oi_cil': review.oiCil,
+          'oi_eje': review.oiEje,
+          'oi_av': review.oiAv,
+          'adicion': review.add,
+          'observaciones': review.observation,
+          'dip': review.dip,
+          'od_cb_lc': review.odCbLc,
+          'od_diam_lc': review.odDiamLc,
+          'oi_cb_lc': review.oiCbLc,
+          'oi_diam_lc': review.oiDiamLc,
+          'tipo_graduacion': review.graduationType,
+          'av_sin_rx_od_lejos': review.avSinRxOdLejos,
+          'av_sin_rx_oi_lejos': review.avSinRxOiLejos,
+          'cv_od_lejos': review.cvOdLejos,
+          'cv_oi_lejos': review.cvOiLejos,
+          'av_sin_rx_od_cerca': review.avSinRxOdCerca,
+          'av_sin_rx_oi_cerca': review.avSinRxOiCerca,
+          'av_con_rx_od_cerca': review.avConRxOdCerca,
+          'av_con_rx_oi_cerca': review.avConRxOiCerca,
+          'diagnostico_optometrico': review.optometricDiagnosis,
+        })
+        .eq('id', review.idReview)
+        .select('id');
+    if (rows.isEmpty) {
+      throw Exception(
+        'La medida ya no existe o no tienes permiso para editarla.',
+      );
+    }
+  }
+
+  @override
+  Future<void> deleteReview(String id) async {
+    final rows = await client.from('revisiones').delete().eq('id', id).select('id');
+    if (rows.isEmpty) {
+      throw Exception('La medida ya no existe o no tienes permiso para eliminarla.');
+    }
   }
 }

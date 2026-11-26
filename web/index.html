@@ -35,6 +35,13 @@
 </head>
 
 <body>
+  <!--
+    Desactivados en la rama feature/paridad-angular (2026-11-25):
+    - Firebase Analytics: Brave y otros bloqueadores lo marcan como rastreador, y en dev
+      solo ensucia las métricas de la app real.
+    - Passkeys (corbado): ningún código Dart lo usa.
+    Para volver a usarlos, quita este comentario.
+
   <script type="module">
     // Import the functions you need from the SDKs you need
     import { initializeApp } from "https://www.gstatic.com/firebasejs/12.3.0/firebase-app.js";
@@ -59,6 +66,7 @@
     const analytics = getAnalytics(app);
   </script>
   <script src="https://github.com/corbado/flutter-passkeys/releases/download/2.4.0/bundle.js"></script>
+  -->
   <script src="flutter_bootstrap.js" async></script>
 </body>
 

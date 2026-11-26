@@ -21,12 +21,17 @@ class ProfileModel with _$ProfileModel {
   @JsonKey(name: 'email', includeFromJson: true, includeToJson: true)
   final String? email;
 
+  /// Permiso individual del vendedor para cambiar la fecha de una venta.
+  @JsonKey(name: 'puede_cambiar_fecha', defaultValue: false)
+  final bool canChangeDate;
+
   ProfileModel({
     this.id,
     this.name,
     this.branchName,
     this.role,
     this.email,
+    this.canChangeDate = false,
   });
 
   factory ProfileModel.fromJson(Map<String, Object?> json) =>

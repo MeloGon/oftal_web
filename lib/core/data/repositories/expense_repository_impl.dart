@@ -1,4 +1,5 @@
 import 'package:fpdart/fpdart.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
 import 'package:oftal_web/core/data/datasources/remote/expense_remote_datasource.dart';
 import 'package:oftal_web/core/domain/repositories/expense_repository.dart';
 import 'package:oftal_web/core/errors/failures.dart';
@@ -98,6 +99,9 @@ class ExpenseRepositoryImpl implements ExpenseRepository {
     try {
       await _dataSource.deleteCategory(id);
       return const Right(unit);
+    } on PostgrestException catch (e) {
+      // 23503 = la categoría todavía tiene egresos (llave foránea).
+      return Left(Failure.server(e.code == '23503' ? 'Hay egresos con esta categoría: cámbialos antes de eliminarla.' : e.message));
     } catch (e) {
       return Left(Failure.server(e.toString()));
     }
@@ -110,6 +114,20 @@ class ExpenseRepositoryImpl implements ExpenseRepository {
   ) async {
     try {
       return Right(await _dataSource.getExpensesByCategory(from, to));
+    } catch (e) {
+      return Left(Failure.server(e.toString()));
+    }
+  }
+
+  @override
+  Future<Either<Failure, ({List<ExpenseModel> items, int total})>> searchTable({
+    String query = '',
+    String? branch,
+    int page = 1,
+    int pageSize = 25,
+  }) async {
+    try {
+      return Right(await _dataSource.searchTable(query: query, branch: branch, page: page, pageSize: pageSize));
     } catch (e) {
       return Left(Failure.server(e.toString()));
     }

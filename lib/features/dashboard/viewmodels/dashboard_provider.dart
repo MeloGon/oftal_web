@@ -1,108 +1,75 @@
-import 'package:intl/intl.dart';
 import 'package:oftal_web/core/data/providers/infrastructure_providers.dart';
 import 'package:oftal_web/features/dashboard/viewmodels/dashboard_state.dart';
-import 'package:oftal_web/shared/services/local_storage.dart' as local_storage;
+import 'package:oftal_web/shared/layouts/dashboard/dashboard_nav.dart';
+import 'package:oftal_web/shared/models/shared_models.dart';
+import 'package:oftal_web/shared/providers/providers.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 part 'dashboard_provider.g.dart';
 
+/// = `DashboardStore` de Angular: resumen por periodo y sucursal + actividad (admin+).
 @riverpod
 class DashboardProvider extends _$DashboardProvider {
-  static final _fmt = DateFormat('yyyy-MM-dd');
+  /// Número de la última carga: una respuesta vieja no pisa a una más nueva.
+  int _lastRequest = 0;
 
   @override
   DashboardState build() {
-    Future.microtask(_loadAll);
+    Future.microtask(() {
+      load();
+      if (isAdmin) loadActivity();
+    });
     return const DashboardState();
   }
 
-  Future<void> _loadAll() async {
-    final profile = await local_storage.LocalStorage.getProfile();
-    final name = profile.name ?? '';
-    final branch = profile.branchName ?? '';
+  bool get isAdmin => hasRole(ref.read(authProvider).profile?.role, 'admin');
 
-    state = state.copyWith(userName: name, branchName: branch);
-
-    await Future.wait([
-      _fetchSalesToday(name),
-      _fetchClientsByBranch(branch),
-      _fetchIncomeAndPayments(),
-      _fetchRecentSales(),
-      _fetchSalesByDay(branch),
-    ]);
-  }
-
-  Future<void> _fetchSalesToday(String authorName) async {
+  /// Pide el resumen con la sucursal y el periodo actuales.
+  Future<void> load() async {
+    final request = ++_lastRequest;
+    state = state.copyWith(isLoading: true, errorMessage: null);
     final result = await ref
-        .read(saleRepositoryProvider)
-        .countSalesToday(authorName: authorName);
+        .read(dashboardRepositoryProvider)
+        .getSummary(branch: state.branch, period: state.period);
+    if (request != _lastRequest) return;
     result.fold(
-      (f) => state = state.copyWith(errorMessage: f.message),
-      (count) => state = state.copyWith(salesToday: count),
+      (f) => state = state.copyWith(isLoading: false, errorMessage: f.message),
+      (summary) => state = state.copyWith(isLoading: false, summary: summary),
     );
   }
 
-  Future<void> _fetchClientsByBranch(String branch) async {
+  Future<void> setPeriod(DashboardPeriod period) async {
+    if (period == state.period) return;
+    state = state.copyWith(period: period);
+    await load();
+  }
+
+  /// Solo cambia el resultado para admin o superior; el servidor lo ignora para los demás.
+  Future<void> setBranch(String? branch) async {
+    if (branch == state.branch) return;
+    state = state.copyWith(branch: branch);
+    await load();
+  }
+
+  Future<void> loadActivity({int limit = 8}) async {
     final result = await ref
-        .read(saleRepositoryProvider)
-        .countPatientsByBranch(branch: branch);
+        .read(dashboardRepositoryProvider)
+        .getActivity(limit: limit);
     result.fold(
-      (f) => state = state.copyWith(errorMessage: f.message),
-      (count) => state = state.copyWith(clientsByBranch: count),
+      (f) => state = state.copyWith(activityLoaded: true, activityError: f.message),
+      (activity) => state = state.copyWith(
+        activity: activity,
+        activityLoaded: true,
+        activityError: null,
+      ),
     );
   }
 
-  Future<void> _fetchIncomeAndPayments() async {
-    final today = _fmt.format(DateTime.now());
-    final result = await ref
-        .read(paymentRepositoryProvider)
-        .getPaymentsByDateRange(today, today);
-    result.fold(
-      (_) => null,
-      (payments) {
-        final income = payments.fold(0.0, (s, p) => s + p.monto);
-        final methods = <String, double>{};
-        for (final p in payments) {
-          final m = p.metodoPago ?? 'otro';
-          methods[m] = (methods[m] ?? 0) + p.monto;
-        }
-        state = state.copyWith(incomeToday: income, paymentsByMethod: methods);
-      },
-    );
-  }
-
-  Future<void> _fetchRecentSales() async {
-    final result = await ref
-        .read(saleRepositoryProvider)
-        .getRecentSales(limit: 5);
-    result.fold(
-      (_) => null,
-      (sales) => state = state.copyWith(recentSales: sales),
-    );
-  }
-
-  Future<void> _fetchSalesByDay(String branch) async {
-    final now = DateTime.now();
-    final from = _fmt.format(now.subtract(const Duration(days: 6)));
-    final to = _fmt.format(now);
-    final result = await ref
-        .read(saleRepositoryProvider)
-        .getSalesDatesInRange(branch: branch, from: from, to: to);
-    result.fold(
-      (_) => null,
-      (dates) {
-        final counts = <String, int>{};
-        for (int i = 6; i >= 0; i--) {
-          counts[_fmt.format(now.subtract(Duration(days: i)))] = 0;
-        }
-        for (final d in dates) {
-          if (counts.containsKey(d)) counts[d] = counts[d]! + 1;
-        }
-        state = state.copyWith(salesByDay: counts);
-      },
-    );
+  Future<void> retry() async {
+    await load();
+    if (isAdmin) await loadActivity();
   }
 
   // Called by external refresh button if needed
-  Future<void> refresh() => _loadAll();
+  Future<void> refresh() => retry();
 }

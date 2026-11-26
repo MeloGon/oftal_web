@@ -1,5 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:oftal_web/shared/layouts/dashboard/dashboard_nav.dart';
+import 'package:oftal_web/features/settings/views/appearance/appearance_view.dart';
+import 'package:oftal_web/features/settings/views/branches/branches_view.dart';
+import 'package:oftal_web/features/search_patient/views/patient_detail_view.dart';
 import 'package:oftal_web/features/dashboard/views/dashboard_view.dart';
 import 'package:oftal_web/features/expenses/views/expenses_view.dart';
 import 'package:oftal_web/features/sales_history/views/sales_history_view.dart';
@@ -40,7 +44,15 @@ GoRouter appRouter(Ref ref) {
 
       // 2) Autenticado: permite /dashboard y subrutas; solo bloquea /auth/*
       if (status == AuthStatus.authenticated) {
-        return inAuth ? RouterName.dashboard : null;
+        if (inAuth) return RouterName.dashboard;
+        // Guard por rol (= `roleGuard` de Angular): mismos permisos que el menú.
+        final role = ref.read(authProvider).profile?.role;
+        final item = dashboardNav
+            .expand((s) => s.items)
+            .where((i) => !i.exact && i.isActive(loc))
+            .firstOrNull;
+        if (item != null && role != null && !hasRole(role, item.minRole)) return RouterName.dashboard;
+        return null;
       }
 
       // 3) No autenticado: permite /auth/*; bloquea /dashboard/*
@@ -75,7 +87,8 @@ GoRouter appRouter(Ref ref) {
         ],
       ),
       StatefulShellRoute.indexedStack(
-        builder: (context, state, navigationShell) => DashboardLayout(child: navigationShell),
+        builder: (context, state, navigationShell) =>
+            DashboardLayout(location: state.uri.path, child: navigationShell),
         branches: [
           StatefulShellBranch(
             routes: [
@@ -90,22 +103,14 @@ GoRouter appRouter(Ref ref) {
               GoRoute(
                 path: RouterName.searchPatient,
                 pageBuilder: (context, state) => _fadeRoute(const SearchPatientView()),
-                redirect: (context, state) {
-                  ref.read(navigationProvider.notifier).setCurrentPage(RouterName.searchPatient);
-                  return null;
-                },
-              ),
-            ],
-          ),
-          StatefulShellBranch(
-            routes: [
-              GoRoute(
-                path: RouterName.addPatient,
-                pageBuilder: (context, state) => _fadeRoute(const AddPatientView()),
-                redirect: (context, state) {
-                  ref.read(navigationProvider.notifier).setCurrentPage(RouterName.addPatient);
-                  return null;
-                },
+                routes: [
+                  GoRoute(
+                    path: ':id',
+                    pageBuilder: (context, state) => _fadeRoute(
+                      PatientDetailView(patientId: state.pathParameters['id']!),
+                    ),
+                  ),
+                ],
               ),
             ],
           ),
@@ -113,11 +118,8 @@ GoRouter appRouter(Ref ref) {
             routes: [
               GoRoute(
                 path: RouterName.settings,
-                pageBuilder: (context, state) => _fadeRoute(const SettingsView()),
-                redirect: (context, state) {
-                  ref.read(navigationProvider.notifier).setCurrentPage(RouterName.settings);
-                  return null;
-                },
+                // Sin pantalla propia (igual que Angular): cada opción está en el menú.
+                redirect: (context, state) => state.uri.path == RouterName.settings ? RouterName.dashboard : null,
                 routes: [
                   GoRoute(
                     path: 'resins',
@@ -142,6 +144,22 @@ GoRouter appRouter(Ref ref) {
                   GoRoute(
                     path: 'sales-by-seller',
                     pageBuilder: (context, state) => _fadeRoute(const SalesBySellerView()),
+                    routes: [
+                      GoRoute(
+                        path: ':name',
+                        pageBuilder: (context, state) => _fadeRoute(
+                          SellerSalesView(sellerName: state.pathParameters['name']!),
+                        ),
+                      ),
+                    ],
+                  ),
+                  GoRoute(
+                    path: 'appearance',
+                    pageBuilder: (context, state) => _fadeRoute(const AppearanceView()),
+                  ),
+                  GoRoute(
+                    path: 'branches',
+                    pageBuilder: (context, state) => _fadeRoute(const BranchesView()),
                   ),
                   GoRoute(
                     path: 'users-management',
@@ -156,10 +174,6 @@ GoRouter appRouter(Ref ref) {
               GoRoute(
                 path: RouterName.sell,
                 pageBuilder: (context, state) => _fadeRoute(const SellView()),
-                redirect: (context, state) {
-                  ref.read(navigationProvider.notifier).setCurrentPage(RouterName.sell);
-                  return null;
-                },
               ),
             ],
           ),
@@ -168,10 +182,6 @@ GoRouter appRouter(Ref ref) {
               GoRoute(
                 path: RouterName.salesHistory,
                 pageBuilder: (context, state) => _fadeRoute(const SalesHistoryView()),
-                redirect: (context, state) {
-                  ref.read(navigationProvider.notifier).setCurrentPage(RouterName.salesHistory);
-                  return null;
-                },
               ),
             ],
           ),
@@ -180,10 +190,6 @@ GoRouter appRouter(Ref ref) {
               GoRoute(
                 path: RouterName.expenses,
                 pageBuilder: (context, state) => _fadeRoute(const ExpensesView()),
-                redirect: (context, state) {
-                  ref.read(navigationProvider.notifier).setCurrentPage(RouterName.expenses);
-                  return null;
-                },
               ),
             ],
           ),

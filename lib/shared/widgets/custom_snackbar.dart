@@ -1,7 +1,7 @@
+import 'package:oftal_web/shared/ui/toast.dart';
 import 'package:flutter/material.dart';
 import 'package:oftal_web/core/enums/enums.dart';
 import 'package:oftal_web/shared/models/snackbar_config_model.dart';
-import 'package:shadcn_ui/shadcn_ui.dart';
 
 class CustomSnackbar {
   void show(
@@ -9,46 +9,20 @@ class CustomSnackbar {
     SnackbarConfigModel snackbarConfig,
     String errorMessage,
   ) {
-    final Color bgColor;
-    switch (snackbarConfig.type) {
-      case SnackbarEnum.error:
-        bgColor = ShadZincColorScheme.light().destructive;
-        break;
-      case SnackbarEnum.success:
-        bgColor = ShadZincColorScheme.light().primary;
-        break;
-      case SnackbarEnum.warning:
-        bgColor = ShadZincColorScheme.light().primary;
-        break;
-      case SnackbarEnum.info:
-        bgColor = ShadZincColorScheme.light().primary;
-        break;
-    }
-
     if (errorMessage == 'Invalid login credentials') {
       errorMessage = 'Credenciales inválidas';
     }
-
-    ShadToaster.of(context).show(
-      ShadToast(
-        title: Text(
-          snackbarConfig.title,
-          style: TextStyle(
-            color: ShadZincColorScheme.light().primaryForeground,
-            fontSize: 16,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-        description: Text(
-          errorMessage,
-          style: TextStyle(
-            color: ShadZincColorScheme.light().primaryForeground,
-            fontSize: 14,
-            fontWeight: FontWeight.normal,
-          ),
-        ),
-        backgroundColor: bgColor,
-      ),
+    // Mismo aviso que Angular (C-16 Toast) para toda la app.
+    showToast(
+      context,
+      tone: switch (snackbarConfig.type) {
+        SnackbarEnum.error => ToastTone.danger,
+        SnackbarEnum.success => ToastTone.success,
+        SnackbarEnum.warning => ToastTone.warning,
+        SnackbarEnum.info => ToastTone.info,
+      },
+      title: snackbarConfig.title,
+      text: errorMessage.replaceFirst(RegExp(r'^Exception: '), ''),
     );
   }
 }

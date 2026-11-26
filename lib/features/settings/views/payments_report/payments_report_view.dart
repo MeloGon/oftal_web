@@ -1,288 +1,296 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:oftal_web/core/enums/enums.dart';
-import 'package:oftal_web/core/theme/app_colors.dart';
+import 'package:oftal_web/core/theme/theme.dart';
+import 'package:oftal_web/features/expenses/views/dialogs/category_dialog.dart';
+import 'package:oftal_web/features/sales_history/views/dialogs/sale_status.dart';
 import 'package:oftal_web/features/settings/viewmodels/payments_report_provider.dart';
-import 'package:oftal_web/features/settings/views/payments_report/widgets/expenses_section.dart';
-import 'package:oftal_web/features/settings/views/payments_report/widgets/payments_summary_row.dart';
-import 'package:oftal_web/features/settings/views/payments_report/widgets/payments_table.dart';
-import 'package:oftal_web/features/settings/views/payments_report/widgets/period_filter_bar.dart';
-import 'package:oftal_web/features/settings/views/payments_report/widgets/section_labels.dart';
-import 'package:oftal_web/shared/models/daily_payment_model.dart';
-import 'package:oftal_web/shared/models/expense_model.dart';
-import 'package:oftal_web/shared/models/snackbar_config_model.dart';
-import 'package:oftal_web/shared/widgets/widgets.dart';
+import 'package:oftal_web/shared/extensions/extensions.dart';
+import 'package:oftal_web/shared/layouts/dashboard/dashboard_nav.dart';
+import 'package:oftal_web/shared/models/shared_models.dart';
+import 'package:oftal_web/shared/providers/providers.dart';
+import 'package:oftal_web/shared/ui/ui.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
-class PaymentsReportView extends ConsumerWidget {
+const _sectionPageSize = 10;
+const _months = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+
+String _methodLabel(String? m) =>
+    PaymentMethodEnum.values.where((e) => e.value == m).firstOrNull?.label ?? ((m ?? '').isEmpty ? '—' : m!);
+
+/// Ingresos y egresos por periodo (= `payments-report.page` de Angular).
+class PaymentsReportView extends ConsumerStatefulWidget {
   const PaymentsReportView({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final state = ref.watch(paymentsReportProvider);
-    final notifier = ref.read(paymentsReportProvider.notifier);
+  ConsumerState<PaymentsReportView> createState() => _PaymentsReportViewState();
+}
 
-    ref.listen(paymentsReportProvider, (previous, next) {
-      if (next.errorMessage.isNotEmpty &&
-          previous?.errorMessage != next.errorMessage) {
-        _showSnackbar(context, next.snackbarConfig, next.errorMessage);
-        Future.microtask(notifier.clearErrorMessage);
-      }
-    });
+class _PaymentsReportViewState extends ConsumerState<PaymentsReportView> {
+  int _newPage = 1, _balancePage = 1, _expensesPage = 1;
 
-    final allPayments = state.payments;
-    final expenses = state.expenses;
-    final filteredPayments =
-        state.selectedSucursal == null
-            ? allPayments
-            : allPayments
-                .where((p) => p.sucursal == state.selectedSucursal)
-                .toList();
-    final filteredExpenses =
-        state.selectedSucursal == null
-            ? expenses
-            : expenses
-                .where((e) => e.sucursal == state.selectedSucursal)
-                .toList();
-    final availableSucursales =
-        allPayments.map((p) => p.sucursal).whereType<String>().toSet().toList()
-          ..sort();
-    final newSales = filteredPayments.where((p) => p.isNewSale).toList();
-    final balancePayments =
-        filteredPayments.where((p) => !p.isNewSale).toList();
-    final totalNewSales = newSales.fold(0.0, (sum, p) => sum + p.monto);
-    final totalBalancePayments = balancePayments.fold(
-      0.0,
-      (sum, p) => sum + p.monto,
+  List<T> _slice<T>(List<T> items, int page) =>
+      items.skip((page - 1) * _sectionPageSize).take(_sectionPageSize).toList();
+
+  /// Totales por clave (método o categoría), de mayor a menor.
+  List<(String, double)> _group<T>(List<T> items, String Function(T) key, double Function(T) amount) {
+    final map = <String, double>{};
+    for (final i in items) {
+      map[key(i)] = (map[key(i)] ?? 0) + amount(i);
+    }
+    return map.entries.map((e) => (e.key, e.value)).toList()..sort((a, b) => b.$2.compareTo(a.$2));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final st = ref.watch(paymentsReportProvider);
+    final n = ref.read(paymentsReportProvider.notifier);
+    final c = context.colors;
+    final profile = ref.watch(authProvider).profile;
+    final isAdmin = hasRole(profile?.role, 'admin');
+    final padding = MediaQuery.sizeOf(context).width >= 768 ? 24.0 : 16.0;
+    final wide = MediaQuery.sizeOf(context).width >= 900;
+
+    final newSales = st.payments.where((p) => p.isNewSale).toList();
+    final balance = st.payments.where((p) => !p.isNewSale).toList();
+    final totalNew = newSales.fold(0.0, (s, p) => s + p.monto);
+    final totalBalance = balance.fold(0.0, (s, p) => s + p.monto);
+    final totalExpenses = st.expenses.fold(0.0, (s, e) => s + e.monto);
+    final income = totalNew + totalBalance;
+
+    Widget labeled(String label, Widget field) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 6,
+      children: [Text(label, style: AppText.label.copyWith(color: c.foreground)), field],
     );
-    final totalExpenses = filteredExpenses.fold(0.0, (sum, e) => sum + e.monto);
-    final byMethodNewSales = _groupByMethod(newSales);
-    final byMethodBalancePayments = _groupByMethod(balancePayments);
-    final expensesByCategory = _groupExpensesByCategory(filteredExpenses);
 
-    return Padding(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        spacing: 20,
+    final now = DateTime.now();
+    final periodFields = switch (st.filter) {
+      ReportPeriodFilter.day => [SizedBox(width: 176, child: AppDateField(label: 'Día', value: st.selectedDay, onChanged: n.selectDay))],
+      ReportPeriodFilter.month => [
+        SizedBox(
+          width: 150,
+          child: labeled(
+            'Mes',
+            ShadSelect<int>(
+              initialValue: st.selectedMonth.month,
+              selectedOptionBuilder: (context, v) => Text(_months[v - 1]),
+              onChanged: (v) => v == null ? null : n.selectMonth(DateTime(st.selectedMonth.year, v)),
+              options: [for (var i = 1; i <= 12; i++) ShadOption(value: i, child: Text(_months[i - 1]))],
+            ),
+          ),
+        ),
+        SizedBox(
+          width: 110,
+          child: labeled(
+            'Año',
+            ShadSelect<int>(
+              initialValue: st.selectedMonth.year,
+              selectedOptionBuilder: (context, v) => Text('$v'),
+              onChanged: (v) => v == null ? null : n.selectMonth(DateTime(v, st.selectedMonth.month)),
+              options: [for (var y = now.year; y >= now.year - 5; y--) ShadOption(value: y, child: Text('$y'))],
+            ),
+          ),
+        ),
+      ],
+      ReportPeriodFilter.range => [
+        SizedBox(width: 176, child: AppDateField(label: 'Desde', value: st.rangeStart, onChanged: n.selectRangeStart)),
+        SizedBox(width: 176, child: AppDateField(label: 'Hasta', value: st.rangeEnd, onChanged: n.selectRangeEnd)),
+      ],
+    };
+
+    final filters = SectionCard(
+      padding: const EdgeInsets.all(AppSpace.s4),
+      child: Wrap(
+        spacing: 12,
+        runSpacing: 12,
+        crossAxisAlignment: WrapCrossAlignment.end,
         children: [
-          // --- Header -------------------------------------------------
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 6,
             children: [
-              IconButton(
-                onPressed: () => context.pop(),
-                icon: const Icon(Icons.arrow_back_ios_rounded, size: 16),
-                style: IconButton.styleFrom(
-                  backgroundColor: Colors.white,
-                  side: const BorderSide(color: AppColors.zinc200),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 12),
-              const Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  spacing: 2,
-                  children: [
-                    Text(
-                      'Reportes \u00b7 Ingresos y Egresos',
-                      style: TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.zinc900,
-                      ),
-                    ),
-                    Text(
-                      'Ingresos y egresos registrados según el período seleccionado',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: AppColors.zinc500,
-                      ),
-                    ),
-                  ],
-                ),
+              Text('Período', style: AppText.label.copyWith(color: c.foreground)),
+              Segmented<ReportPeriodFilter>(
+              options: [for (final f in ReportPeriodFilter.values) (f, f.label)],
+              value: st.filter,
+              onChanged: n.selectFilter,
               ),
             ],
           ),
-
-          // --- Filter tabs --------------------------------------------
-          PeriodFilterBar(
-            state: state,
-            notifier: notifier,
-            availableSucursales: availableSucursales,
-          ),
-
-          // --- Summary + tables ---------------------------------------
-          Expanded(
-            child: SingleChildScrollView(
-              child: LoadingOverlay(
-                isLoading: state.isLoading,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  spacing: 20,
-                  children: [
-                    // -- Ingresos -----------------------------------
-                    SectionLabel(
-                      label: 'Ingresos',
-                      total: totalNewSales + totalBalancePayments,
-                      color: AppColors.sky,
-                      icon: Icons.trending_up_rounded,
+          ...periodFields,
+          SizedBox(
+            width: 224,
+            child: labeled(
+              'Sucursal',
+              // El supervisor ve solo la suya: el servidor se la impone igual.
+              isAdmin
+                  ? ShadSelect<String>(
+                      initialValue: st.selectedSucursal ?? '',
+                      selectedOptionBuilder: (context, v) => Text(v.isEmpty ? 'Todas las sucursales' : v),
+                      onChanged: (v) => n.selectSucursal(v == null || v.isEmpty ? null : v),
+                      options: [
+                        const ShadOption(value: '', child: Text('Todas las sucursales')),
+                        for (final b in ref.watch(branchNamesProvider)) ShadOption(value: b, child: Text(b)),
+                      ],
+                    )
+                  : Container(
+                      height: AppSizes.controlMd,
+                      alignment: Alignment.centerLeft,
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      decoration: BoxDecoration(color: c.muted, border: Border.all(color: c.input), borderRadius: AppRadius.md),
+                      child: Text(profile?.branchName ?? '', style: AppText.body.copyWith(color: c.mutedForeground)),
                     ),
-
-                    // -- Ingresos por nuevas ventas -----------------
-                    SubSectionLabel(
-                      label: 'Ingresos por nuevas ventas',
-                      total: totalNewSales,
-                      color: AppColors.success,
-                    ),
-                    PaymentsSummaryRow(
-                      total: totalNewSales,
-                      byMethod: byMethodNewSales,
-                    ),
-                    ShadCard(
-                      padding: EdgeInsets.zero,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
-                            child: Text(
-                              'Detalle de nuevas ventas (${newSales.length})',
-                              style: const TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
-                                color: AppColors.zinc900,
-                              ),
-                            ),
-                          ),
-                          const Divider(height: 1, color: AppColors.zinc100),
-                          newSales.isEmpty
-                              ? const EmptyState(
-                                label:
-                                    'Sin nuevas ventas en el período seleccionado',
-                              )
-                              : PaymentsTable(payments: newSales),
-                        ],
-                      ),
-                    ),
-
-                    // -- Ingresos por saldos pagados ----------------
-                    SubSectionLabel(
-                      label: 'Ingresos por saldos pagados',
-                      total: totalBalancePayments,
-                      color: AppColors.transferencia,
-                    ),
-                    PaymentsSummaryRow(
-                      total: totalBalancePayments,
-                      byMethod: byMethodBalancePayments,
-                    ),
-                    ShadCard(
-                      padding: EdgeInsets.zero,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
-                            child: Text(
-                              'Detalle de saldos pagados (${balancePayments.length})',
-                              style: const TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
-                                color: AppColors.zinc900,
-                              ),
-                            ),
-                          ),
-                          const Divider(height: 1, color: AppColors.zinc100),
-                          balancePayments.isEmpty
-                              ? const EmptyState(
-                                label:
-                                    'Sin saldos pagados en el período seleccionado',
-                              )
-                              : PaymentsTable(payments: balancePayments),
-                        ],
-                      ),
-                    ),
-
-                    const Divider(height: 1),
-
-                    // -- Egresos ------------------------------------
-                    SectionLabel(
-                      label: 'Egresos',
-                      total: totalExpenses,
-                      color: AppColors.error,
-                      icon: Icons.trending_down_rounded,
-                    ),
-                    ExpensesSummaryRow(
-                      total: totalExpenses,
-                      byCategory: expensesByCategory,
-                    ),
-                    ShadCard(
-                      padding: EdgeInsets.zero,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
-                            child: Text(
-                              'Detalle de egresos (${filteredExpenses.length})',
-                              style: const TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
-                                color: AppColors.zinc900,
-                              ),
-                            ),
-                          ),
-                          const Divider(height: 1, color: AppColors.zinc100),
-                          filteredExpenses.isEmpty
-                              ? const EmptyState(
-                                label: 'Sin egresos en el período seleccionado',
-                              )
-                              : ExpensesTable(expenses: filteredExpenses),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
             ),
           ),
         ],
       ),
     );
-  }
 
-  Map<String, double> _groupByMethod(List<DailyPaymentModel> payments) {
-    final map = <String, double>{};
-    for (final p in payments) {
-      final key = p.metodoPago ?? 'otro';
-      map[key] = (map[key] ?? 0) + p.monto;
-    }
-    return map;
-  }
+    final kpis = [
+      StatCard(label: 'Ingresos', value: income.toCurrency(), icon: LucideIcons.trendingUp, tone: StatTone.success),
+      StatCard(label: 'Egresos', value: totalExpenses.toCurrency(), icon: LucideIcons.trendingDown, tone: StatTone.danger),
+      StatCard(label: 'Neto', value: (income - totalExpenses).toCurrency(), icon: LucideIcons.scale),
+    ];
 
-  Map<String, double> _groupExpensesByCategory(List<ExpenseModel> expenses) {
-    final map = <String, double>{};
-    for (final e in expenses) {
-      final key = e.categoriaNombre ?? 'Sin categoría';
-      map[key] = (map[key] ?? 0) + e.monto;
-    }
-    return map;
-  }
-}
+    Widget section({
+      required String title,
+      required double total,
+      required Color totalColor,
+      required List<(String, double)> chips,
+      required BadgeTone chipTone,
+      required Widget emptyOrTable,
+    }) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 12,
+      children: [
+        Row(
+          children: [
+            Expanded(child: Text(title, style: AppText.heading.copyWith(color: c.foreground))),
+            Text(total.toCurrency(), style: AppText.total.copyWith(fontWeight: FontWeight.w700, color: totalColor)),
+          ],
+        ),
+        if (chips.isNotEmpty)
+          Wrap(spacing: 8, runSpacing: 8, children: [for (final (k, v) in chips) AppBadge('$k: ${v.toCurrency()}', tone: chipTone)]),
+        emptyOrTable,
+      ],
+    );
 
-void _showSnackbar(
-  BuildContext context,
-  SnackbarConfigModel? snackbarConfig,
-  String errorMessage,
-) {
-  CustomSnackbar().show(
-    context,
-    snackbarConfig ??
-        SnackbarConfigModel(title: 'Error', type: SnackbarEnum.error),
-    errorMessage,
-  );
+    Widget empty(IconData icon, String title, String text) =>
+        SectionCard(padding: EdgeInsets.zero, child: EmptyStateView(icon: icon, title: title, text: text));
+    final mono = AppText.code.copyWith(color: c.foreground);
+
+    final Widget body = st.isLoading && st.payments.isEmpty && st.expenses.isEmpty
+        ? const Column(spacing: 16, children: [Skeleton(height: 160), Skeleton(height: 160)])
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 24,
+            children: [
+              section(
+                title: 'Ingresos por nuevas ventas',
+                total: totalNew,
+                totalColor: c.success,
+                chips: _group<DailyPaymentModel>(newSales, (p) => _methodLabel(p.metodoPago), (p) => p.monto),
+                chipTone: BadgeTone.success,
+                emptyOrTable: newSales.isEmpty
+                    ? empty(LucideIcons.receipt, 'Sin nuevas ventas', 'No hay ingresos por nuevas ventas en este período.')
+                    : AppTable(
+                        columns: const [AppColumn('Fecha', flex: 2), AppColumn('Paciente', flex: 4), AppColumn('Folio', flex: 2), AppColumn('Método', flex: 2), AppColumn('Monto', flex: 2, alignEnd: true)],
+                        rows: [
+                          for (final p in _slice(newSales, _newPage))
+                            [
+                              Text(ddmmyyyy(p.fechaPago)),
+                              Text((p.paciente ?? '').isEmpty ? '—' : p.paciente!, overflow: TextOverflow.ellipsis),
+                              Text((p.folioRemision ?? '').isEmpty ? '—' : p.folioRemision!, style: mono),
+                              Text(_methodLabel(p.metodoPago)),
+                              Text(p.monto.toCurrency(), style: const TextStyle(fontWeight: FontWeight.w600)),
+                            ],
+                        ],
+                        footer: Paginator(page: _newPage, pageSize: _sectionPageSize, total: newSales.length, onPage: (p) => setState(() => _newPage = p)),
+                      ),
+              ),
+              section(
+                title: 'Ingresos por saldos pagados',
+                total: totalBalance,
+                totalColor: c.success,
+                chips: _group<DailyPaymentModel>(balance, (p) => _methodLabel(p.metodoPago), (p) => p.monto),
+                chipTone: BadgeTone.info,
+                emptyOrTable: balance.isEmpty
+                    ? empty(LucideIcons.receipt, 'Sin saldos pagados', 'No hay abonos sobre ventas existentes en este período.')
+                    : AppTable(
+                        columns: const [
+                          AppColumn('Fecha', flex: 2),
+                          AppColumn('Paciente', flex: 4),
+                          AppColumn('Folio', flex: 2),
+                          AppColumn('Método', flex: 2),
+                          AppColumn('Monto', flex: 2, alignEnd: true),
+                          AppColumn('Saldo de la venta', flex: 2, alignEnd: true),
+                        ],
+                        rows: [
+                          for (final p in _slice(balance, _balancePage))
+                            [
+                              Text(ddmmyyyy(p.fechaPago)),
+                              Text((p.paciente ?? '').isEmpty ? '—' : p.paciente!, overflow: TextOverflow.ellipsis),
+                              Text((p.folioRemision ?? '').isEmpty ? '—' : p.folioRemision!, style: mono),
+                              Text(_methodLabel(p.metodoPago)),
+                              Text(p.monto.toCurrency(), style: const TextStyle(fontWeight: FontWeight.w600)),
+                              Text((p.saldoPendiente ?? 0).toCurrency(), style: TextStyle(color: (p.saldoPendiente ?? 0) > 0 ? c.danger : null)),
+                            ],
+                        ],
+                        footer: Paginator(page: _balancePage, pageSize: _sectionPageSize, total: balance.length, onPage: (p) => setState(() => _balancePage = p)),
+                      ),
+              ),
+              section(
+                title: 'Egresos',
+                total: totalExpenses,
+                totalColor: c.danger,
+                chips: _group<ExpenseModel>(st.expenses, (e) => e.categoriaNombre ?? 'Sin categoría', (e) => e.monto),
+                chipTone: BadgeTone.danger,
+                emptyOrTable: st.expenses.isEmpty
+                    ? empty(LucideIcons.banknote, 'Sin egresos', 'No hay egresos registrados en este período.')
+                    : AppTable(
+                        columns: const [AppColumn('Fecha', flex: 2), AppColumn('Categoría', flex: 3), AppColumn('Descripción', flex: 4), AppColumn('Sucursal', flex: 2), AppColumn('Monto', flex: 2, alignEnd: true)],
+                        rows: [
+                          for (final e in _slice(st.expenses, _expensesPage))
+                            [
+                              Text(ddmmyyyy(e.fecha)),
+                              Row(
+                                spacing: 6,
+                                children: [
+                                  if ((e.categoriaColor ?? '').isNotEmpty)
+                                    Container(width: 8, height: 8, decoration: BoxDecoration(color: hexColor(e.categoriaColor!), shape: BoxShape.circle)),
+                                  Flexible(child: Text(e.categoriaNombre ?? 'Sin categoría', overflow: TextOverflow.ellipsis)),
+                                ],
+                              ),
+                              Text(e.descripcion, overflow: TextOverflow.ellipsis),
+                              Text((e.sucursal ?? '').isEmpty ? 'Global' : e.sucursal!),
+                              Text(e.monto.toCurrency(), style: TextStyle(fontWeight: FontWeight.w600, color: c.danger)),
+                            ],
+                        ],
+                        footer: Paginator(page: _expensesPage, pageSize: _sectionPageSize, total: st.expenses.length, onPage: (p) => setState(() => _expensesPage = p)),
+                      ),
+              ),
+            ],
+          );
+
+    return SingleChildScrollView(
+      padding: EdgeInsets.all(padding),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: AppSizes.contentMax),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: AppSpace.s4,
+            children: [
+              filters,
+              wide
+                  ? IntrinsicHeight(child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 12, children: [for (final k in kpis) Expanded(child: k)]))
+                  : Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 12, children: kpis),
+              body,
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }

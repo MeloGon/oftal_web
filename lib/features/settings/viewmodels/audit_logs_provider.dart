@@ -1,137 +1,104 @@
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:oftal_web/core/data/providers/infrastructure_providers.dart';
 import 'package:oftal_web/shared/models/audit_log_model.dart';
+import 'package:riverpod_annotation/riverpod_annotation.dart';
 
-// ─── Recent (dashboard) ───────────────────────────────────────────────────────
+part 'audit_logs_provider.g.dart';
 
-final recentAuditLogsProvider =
-    FutureProvider.autoDispose<List<AuditLogModel>>((ref) async {
-  final result =
-      await ref.read(auditLogRepositoryProvider).getRecent(limit: 5);
-  return result.getOrElse((_) => []);
-});
+class AuditLogsState {
+  const AuditLogsState({
+    this.items = const [],
+    this.total = 0,
+    this.stats,
+    this.loading = false,
+    this.loaded = false,
+    this.error,
+    this.query = '',
+    this.page = 1,
+    this.pageSize = 25,
+  });
 
-// ─── Full list (audit logs view) ─────────────────────────────────────────────
+  final List<AuditLogModel> items;
+  final int total;
+  final ({int total, DateTime? oldest, int pendingCleanup})? stats;
+  final bool loading;
+  final bool loaded;
+  final String? error;
+  final String query;
+  final int page;
+  final int pageSize;
 
-class AuditLogsNotifier extends Notifier<AuditLogsState> {
+  AuditLogsState copyWith({
+    List<AuditLogModel>? items,
+    int? total,
+    ({int total, DateTime? oldest, int pendingCleanup})? stats,
+    bool? loading,
+    bool? loaded,
+    String? error,
+    bool clearError = false,
+    String? query,
+    int? page,
+    int? pageSize,
+  }) => AuditLogsState(
+    items: items ?? this.items,
+    total: total ?? this.total,
+    stats: stats ?? this.stats,
+    loading: loading ?? this.loading,
+    loaded: loaded ?? this.loaded,
+    error: clearError ? null : error ?? this.error,
+    query: query ?? this.query,
+    page: page ?? this.page,
+    pageSize: pageSize ?? this.pageSize,
+  );
+}
+
+/// Auditoría (= `AuditLogsStore` de Angular): visor de solo lectura de `audit_logs`.
+@riverpod
+class AuditLogs extends _$AuditLogs {
+  int _lastRequest = 0;
+
   @override
   AuditLogsState build() {
-    load();
+    Future.microtask(() {
+      load();
+      _loadStats();
+    });
     return const AuditLogsState();
   }
 
   Future<void> load() async {
-    state = state.copyWith(isLoading: true);
-    final result = await ref.read(auditLogRepositoryProvider).getAll(
-          action: state.filterAction,
-          userEmail: state.filterUser.isEmpty ? null : state.filterUser,
-          from: state.filterFrom,
-          to: state.filterTo,
-          offset: state.offset,
-          limit: state.rowsPerPage,
-        );
-    result.fold(
-      (_) => state = state.copyWith(isLoading: false),
-      (data) => state = state.copyWith(
-        logs: data.items,
-        hasMore: data.hasMore,
-        isLoading: false,
-      ),
-    );
+    final request = ++_lastRequest;
+    state = state.copyWith(loading: true, clearError: true);
+    try {
+      final r = await ref
+          .read(settingsRemoteDataSourceProvider)
+          .searchAudit(query: state.query, page: state.page, pageSize: state.pageSize);
+      if (request != _lastRequest || !ref.mounted) return;
+      state = state.copyWith(loading: false, loaded: true, items: r.items, total: r.total);
+    } catch (e) {
+      if (request != _lastRequest || !ref.mounted) return;
+      state = state.copyWith(loading: false, loaded: true, error: e.toString());
+    }
   }
 
-  void setActionFilter(String? action) {
-    state = state.copyWith(filterAction: action, offset: 0);
+  Future<void> _loadStats() async {
+    try {
+      final s = await ref.read(settingsRemoteDataSourceProvider).auditStats();
+      if (ref.mounted) state = state.copyWith(stats: s);
+    } catch (_) {}
+  }
+
+  void search(String query) {
+    state = state.copyWith(query: query.trim(), page: 1);
     load();
   }
 
-  void setUserFilter(String user) {
-    state = state.copyWith(filterUser: user, offset: 0);
+  void goToPage(int page) {
+    state = state.copyWith(page: page);
     load();
   }
 
-  void setDateRange(DateTime? from, DateTime? to) {
-    state = state.copyWith(filterFrom: from, filterTo: to, offset: 0);
+  void changePageSize(int size) {
+    state = state.copyWith(pageSize: size, page: 1);
     load();
-  }
-
-  void nextPage() {
-    if (!state.hasMore) return;
-    state = state.copyWith(offset: state.offset + state.rowsPerPage);
-    load();
-  }
-
-  void prevPage() {
-    if (state.offset == 0) return;
-    final newOffset = (state.offset - state.rowsPerPage).clamp(0, 1 << 31);
-    state = state.copyWith(offset: newOffset);
-    load();
-  }
-
-  void changeRowsPerPage(int newSize) {
-    state = state.copyWith(rowsPerPage: newSize, offset: 0);
-    load();
-  }
-
-  void clearFilters() {
-    state = const AuditLogsState();
-    load();
-  }
-}
-
-final auditLogsProvider =
-    NotifierProvider<AuditLogsNotifier, AuditLogsState>(
-  AuditLogsNotifier.new,
-);
-
-// ─── State ───────────────────────────────────────────────────────────────────
-
-class AuditLogsState {
-  const AuditLogsState({
-    this.logs = const [],
-    this.isLoading = false,
-    this.filterAction,
-    this.filterUser = '',
-    this.filterFrom,
-    this.filterTo,
-    this.offset = 0,
-    this.rowsPerPage = 20,
-    this.hasMore = false,
-  });
-
-  final List<AuditLogModel> logs;
-  final bool isLoading;
-  final String? filterAction;
-  final String filterUser;
-  final DateTime? filterFrom;
-  final DateTime? filterTo;
-  final int offset;
-  final int rowsPerPage;
-  final bool hasMore;
-
-  int get pageNumber => (offset ~/ rowsPerPage) + 1;
-
-  AuditLogsState copyWith({
-    List<AuditLogModel>? logs,
-    bool? isLoading,
-    String? filterAction,
-    String? filterUser,
-    DateTime? filterFrom,
-    DateTime? filterTo,
-    int? offset,
-    int? rowsPerPage,
-    bool? hasMore,
-  }) {
-    return AuditLogsState(
-      logs: logs ?? this.logs,
-      isLoading: isLoading ?? this.isLoading,
-      filterAction: filterAction,
-      filterUser: filterUser ?? this.filterUser,
-      filterFrom: filterFrom ?? this.filterFrom,
-      filterTo: filterTo ?? this.filterTo,
-      offset: offset ?? this.offset,
-      rowsPerPage: rowsPerPage ?? this.rowsPerPage,
-      hasMore: hasMore ?? this.hasMore,
-    );
   }
 }

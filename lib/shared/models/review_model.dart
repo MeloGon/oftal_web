@@ -1,119 +1,136 @@
 import 'package:freezed_annotation/freezed_annotation.dart';
+import 'package:oftal_web/shared/utils/db_date.dart';
 
 part 'review_model.freezed.dart';
 part 'review_model.g.dart';
 
+/// Columnas que se piden de `revisiones` (dev). Los ids como texto: en web un bigint
+/// grande pierde dígitos.
+const reviewColumns =
+    'id:id::text, paciente_id:paciente_id::text, paciente_nombre, sucursal, fecha, '
+    'motivo_consulta, historia_clinica, tipo_graduacion, diagnostico_optometrico, '
+    'od_esf, od_cil, od_eje, od_av, oi_esf, oi_cil, oi_eje, oi_av, '
+    'adicion, dip, od_cb_lc, od_diam_lc, oi_cb_lc, oi_diam_lc, '
+    'av_sin_rx_od_lejos, av_sin_rx_oi_lejos, cv_od_lejos, cv_oi_lejos, '
+    'av_sin_rx_od_cerca, av_sin_rx_oi_cerca, av_con_rx_od_cerca, av_con_rx_oi_cerca, '
+    'observaciones';
+
 @freezed
 @JsonSerializable()
 class ReviewModel with _$ReviewModel {
-  @JsonKey(name: 'ID REFRACCION', includeFromJson: true, includeToJson: true)
-  final int idReview;
-  @JsonKey(name: 'PACIENTE', includeFromJson: true, includeToJson: true)
+  // Lo asigna la secuencia de la DB: nunca se manda al insertar.
+  @JsonKey(name: 'id', includeFromJson: true, includeToJson: false)
+  final String idReview;
+  // FK a `pacientes.id`, como texto (mismo motivo que `PatientModel.id`).
+  @JsonKey(name: 'paciente_id', includeFromJson: true, includeToJson: true)
+  final String? patientId;
+  @JsonKey(name: 'paciente_nombre', includeFromJson: true, includeToJson: true)
   final String? patientName;
-  @JsonKey(name: 'FECHA', includeFromJson: true, includeToJson: true)
+  @JsonKey(
+    name: 'fecha',
+    includeFromJson: true,
+    includeToJson: true,
+    fromJson: _dateFromJson,
+    toJson: _dateToJson,
+  )
   final String? date;
   @JsonKey(
-    name: 'MOTIVO DE CONSULTA',
+    name: 'motivo_consulta',
     includeFromJson: true,
     includeToJson: true,
     includeIfNull: true,
   )
   final String? reasonConsult;
-  @JsonKey(name: 'HISTORIA CLINICA', includeFromJson: true, includeToJson: true)
+  @JsonKey(name: 'historia_clinica', includeFromJson: true, includeToJson: true)
   final String? clinicHistory;
-  @JsonKey(name: 'OD ESF', includeFromJson: true, includeToJson: true)
+  @JsonKey(name: 'od_esf', includeFromJson: true, includeToJson: true)
   final String? odEsf;
-  @JsonKey(name: 'OD CIL', includeFromJson: true, includeToJson: true)
+  @JsonKey(name: 'od_cil', includeFromJson: true, includeToJson: true)
   final String? odCil;
-  @JsonKey(name: 'OD EJE', includeFromJson: true, includeToJson: true)
+  @JsonKey(name: 'od_eje', includeFromJson: true, includeToJson: true)
   final String? odEje;
-  @JsonKey(name: 'OD AV', includeFromJson: true, includeToJson: true)
+  @JsonKey(name: 'od_av', includeFromJson: true, includeToJson: true)
   final String? odAv;
-  @JsonKey(name: 'OI ESF', includeFromJson: true, includeToJson: true)
+  @JsonKey(name: 'oi_esf', includeFromJson: true, includeToJson: true)
   final String? oiEsf;
-  @JsonKey(name: 'OI CIL', includeFromJson: true, includeToJson: true)
+  @JsonKey(name: 'oi_cil', includeFromJson: true, includeToJson: true)
   final String? oiCil;
-  @JsonKey(name: 'OI EJE', includeFromJson: true, includeToJson: true)
+  @JsonKey(name: 'oi_eje', includeFromJson: true, includeToJson: true)
   final String? oiEje;
-  @JsonKey(name: 'OI AV', includeFromJson: true, includeToJson: true)
+  @JsonKey(name: 'oi_av', includeFromJson: true, includeToJson: true)
   final String? oiAv;
-  @JsonKey(name: 'ADD', includeFromJson: true, includeToJson: true)
+  @JsonKey(name: 'adicion', includeFromJson: true, includeToJson: true)
   final String? add;
-  @JsonKey(name: 'OBSERVACIONES', includeFromJson: true, includeToJson: true)
+  @JsonKey(name: 'observaciones', includeFromJson: true, includeToJson: true)
   final String? observation;
-  @JsonKey(name: 'DIP', includeFromJson: true, includeToJson: true)
+  @JsonKey(name: 'dip', includeFromJson: true, includeToJson: true)
   final String? dip;
-  @JsonKey(name: 'SUCURSAL', includeFromJson: true, includeToJson: true)
+  @JsonKey(name: 'sucursal', includeFromJson: true, includeToJson: true)
   final String? branchName;
-  @JsonKey(name: 'OD CB LC', includeFromJson: true, includeToJson: true)
+  @JsonKey(name: 'od_cb_lc', includeFromJson: true, includeToJson: true)
   final String? odCbLc;
-  @JsonKey(name: 'OD DIAM LC', includeFromJson: true, includeToJson: true)
+  @JsonKey(name: 'od_diam_lc', includeFromJson: true, includeToJson: true)
   final String? odDiamLc;
-  @JsonKey(name: 'OI CB LC', includeFromJson: true, includeToJson: true)
+  @JsonKey(name: 'oi_cb_lc', includeFromJson: true, includeToJson: true)
   final String? oiCbLc;
-  @JsonKey(name: 'OI DIAM LC', includeFromJson: true, includeToJson: true)
+  @JsonKey(name: 'oi_diam_lc', includeFromJson: true, includeToJson: true)
   final String? oiDiamLc;
   @JsonKey(
-    name: 'TIPO DE GRADUACION',
+    name: 'tipo_graduacion',
     includeFromJson: true,
     includeToJson: true,
   )
   final String? graduationType;
   @JsonKey(
-    name: 'AV SIN RX OD LEJOS',
+    name: 'av_sin_rx_od_lejos',
     includeFromJson: true,
     includeToJson: true,
   )
   final String? avSinRxOdLejos;
   @JsonKey(
-    name: 'AV SIN RX OI LEJOS',
+    name: 'av_sin_rx_oi_lejos',
     includeFromJson: true,
     includeToJson: true,
   )
   final String? avSinRxOiLejos;
-  @JsonKey(name: 'CV OD LEJOS', includeFromJson: true, includeToJson: true)
+  @JsonKey(name: 'cv_od_lejos', includeFromJson: true, includeToJson: true)
   final String? cvOdLejos;
-  @JsonKey(name: 'CV OI LEJOS', includeFromJson: true, includeToJson: true)
+  @JsonKey(name: 'cv_oi_lejos', includeFromJson: true, includeToJson: true)
   final String? cvOiLejos;
   @JsonKey(
-    name: 'AV SIN RX OD CERCA',
+    name: 'av_sin_rx_od_cerca',
     includeFromJson: true,
     includeToJson: true,
   )
   final String? avSinRxOdCerca;
   @JsonKey(
-    name: 'AV SIN RX OI CERCA',
+    name: 'av_sin_rx_oi_cerca',
     includeFromJson: true,
     includeToJson: true,
   )
   final String? avSinRxOiCerca;
   @JsonKey(
-    name: 'AV CON RX OD CERCA',
+    name: 'av_con_rx_od_cerca',
     includeFromJson: true,
     includeToJson: true,
   )
   final String? avConRxOdCerca;
   @JsonKey(
-    name: 'AV CON RX OI CERCA',
+    name: 'av_con_rx_oi_cerca',
     includeFromJson: true,
     includeToJson: true,
   )
   final String? avConRxOiCerca;
   @JsonKey(
-    name: 'DIAGNOSTICO OPTOMETRICO',
+    name: 'diagnostico_optometrico',
     includeFromJson: true,
     includeToJson: true,
   )
   final String? optometricDiagnosis;
-  @JsonKey(
-    name: 'fecha_revision_actualizada',
-    includeFromJson: true,
-    includeToJson: true,
-  )
-  final String? dateReviewUpdated;
 
   ReviewModel({
-    required this.idReview,
+    this.idReview = '',
+    this.patientId,
     this.patientName,
     this.date,
     this.reasonConsult,
@@ -144,7 +161,6 @@ class ReviewModel with _$ReviewModel {
     this.avConRxOdCerca,
     this.avConRxOiCerca,
     this.optometricDiagnosis,
-    this.dateReviewUpdated,
   });
 
   factory ReviewModel.fromJson(Map<String, Object?> json) =>
@@ -152,3 +168,9 @@ class ReviewModel with _$ReviewModel {
 
   Map<String, dynamic> toJson() => _$ReviewModelToJson(this);
 }
+
+String? _dateFromJson(Object? value) =>
+    value == null ? null : dbDateFromJson(value);
+
+String? _dateToJson(String? value) =>
+    value == null ? null : dbDateToJson(value);

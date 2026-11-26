@@ -6,7 +6,15 @@ import 'package:oftal_web/core/data/repositories/app_config_repository_impl.dart
 import 'package:oftal_web/core/data/repositories/audit_log_repository_impl.dart';
 import 'package:oftal_web/core/domain/repositories/app_config_repository.dart';
 import 'package:oftal_web/core/domain/repositories/audit_log_repository.dart';
+import 'package:oftal_web/core/data/datasources/remote/dashboard_remote_datasource.dart';
+import 'package:oftal_web/core/data/datasources/remote/discount_remote_datasource.dart';
+import 'package:oftal_web/core/data/datasources/remote/sales_by_seller_remote_datasource.dart';
+import 'package:oftal_web/core/data/datasources/remote/settings_remote_datasource.dart';
+import 'package:oftal_web/core/data/datasources/remote/users_remote_datasource.dart';
+import 'package:oftal_web/core/data/datasources/remote/branches_remote_datasource.dart';
 import 'package:oftal_web/core/data/datasources/remote/expense_remote_datasource.dart';
+import 'package:oftal_web/core/data/repositories/dashboard_repository_impl.dart';
+import 'package:oftal_web/core/domain/repositories/dashboard_repository.dart';
 import 'package:oftal_web/core/data/datasources/remote/mount_remote_datasource.dart';
 import 'package:oftal_web/core/data/datasources/remote/payment_remote_datasource.dart';
 import 'package:oftal_web/core/data/repositories/expense_repository_impl.dart';
@@ -130,4 +138,35 @@ final userAdminRemoteDataSourceProvider =
 
 final userAdminRepositoryProvider = Provider<UserAdminRepository>((ref) {
   return UserAdminRepositoryImpl(ref.read(userAdminRemoteDataSourceProvider));
+});
+
+final dashboardRemoteDataSourceProvider = Provider<DashboardRemoteDataSource>((
+  ref,
+) {
+  return DashboardRemoteDataSourceImpl(ref.read(supabaseClientProvider));
+});
+
+final dashboardRepositoryProvider = Provider<DashboardRepository>((ref) {
+  return DashboardRepositoryImpl(ref.read(dashboardRemoteDataSourceProvider));
+});
+
+/// Sin repositorio intermedio: solo dos llamadas, y quien las usa (Vender) ya maneja el error.
+final discountRemoteDataSourceProvider = Provider<DiscountRemoteDataSource>((ref) {
+  return DiscountRemoteDataSourceImpl(ref.read(supabaseClientProvider));
+});
+
+final salesBySellerRemoteDataSourceProvider = Provider<SalesBySellerRemoteDataSource>((ref) {
+  return SalesBySellerRemoteDataSource(ref.read(supabaseClientProvider));
+});
+
+final settingsRemoteDataSourceProvider = Provider<SettingsRemoteDataSource>((ref) {
+  return SettingsRemoteDataSource(ref.read(supabaseClientProvider));
+});
+
+final usersRemoteDataSourceProvider = Provider<UsersRemoteDataSource>((ref) {
+  return UsersRemoteDataSource(ref.read(supabaseClientProvider));
+});
+
+final branchesRemoteDataSourceProvider = Provider<BranchesRemoteDataSource>((ref) {
+  return BranchesRemoteDataSource(ref.read(supabaseClientProvider));
 });

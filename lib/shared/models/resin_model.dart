@@ -3,14 +3,20 @@ import 'package:freezed_annotation/freezed_annotation.dart';
 part 'resin_model.freezed.dart';
 part 'resin_model.g.dart';
 
+/// Columnas que se piden de `resinas` (dev).
+const resinColumns =
+    'id_oftalmico, descripcion, diseno, linea, material, tecnologia, texto, '
+    'cantidad, precio, precio_interno';
+
 @freezed
 @JsonSerializable()
 class ResinModel with _$ResinModel {
-  @JsonKey(name: 'id_oftalmico', includeFromJson: true, includeToJson: true)
+  // Lo asigna la secuencia de la DB: nunca se manda al insertar.
+  @JsonKey(name: 'id_oftalmico', includeFromJson: true, includeToJson: false)
   final int id;
   @JsonKey(name: 'descripcion', includeFromJson: true, includeToJson: true)
   final String? description;
-  @JsonKey(name: 'diseño', includeFromJson: true, includeToJson: true)
+  @JsonKey(name: 'diseno', includeFromJson: true, includeToJson: true)
   final String? design;
   @JsonKey(name: 'linea', includeFromJson: true, includeToJson: true)
   final String? line;
@@ -28,7 +34,7 @@ class ResinModel with _$ResinModel {
   final double? priceInternal;
 
   ResinModel({
-    required this.id,
+    this.id = 0,
     required this.description,
     required this.design,
     required this.line,

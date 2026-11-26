@@ -8,6 +8,8 @@ class PaymentModel {
   final String? notas;
   final String? creadoEl;
   final String paymentType;
+  /// Nombre de quien lo registró (`perfiles(nombre)`), si se pidió.
+  final String? registradoPorNombre;
 
   const PaymentModel({
     this.id,
@@ -19,6 +21,7 @@ class PaymentModel {
     this.notas,
     this.creadoEl,
     this.paymentType = 'abono_saldo',
+    this.registradoPorNombre,
   });
 
   factory PaymentModel.fromJson(Map<String, dynamic> json) => PaymentModel(
@@ -31,6 +34,7 @@ class PaymentModel {
     notas: json['notas'] as String?,
     creadoEl: json['creado_el'] as String?,
     paymentType: (json['tipo_pago'] as String?) ?? 'abono_saldo',
+    registradoPorNombre: (json['perfiles'] as Map?)?['nombre'] as String?,
   );
 
   Map<String, dynamic> toInsertJson() => {

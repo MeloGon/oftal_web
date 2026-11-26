@@ -6,15 +6,14 @@ part 'dashboard_state.freezed.dart';
 @freezed
 abstract class DashboardState with _$DashboardState {
   const factory DashboardState({
+    DashboardSummaryModel? summary,
     @Default(false) bool isLoading,
-    @Default('') String errorMessage,
-    @Default(0) int salesToday,
-    @Default(0) int clientsByBranch,
-    @Default('') String branchName,
-    @Default('') String userName,
-    @Default(0.0) double incomeToday,
-    @Default(<SalesModel>[]) List<SalesModel> recentSales,
-    @Default(<String, int>{}) Map<String, int> salesByDay,
-    @Default(<String, double>{}) Map<String, double> paymentsByMethod,
+    String? errorMessage,
+    @Default(DashboardPeriod.today) DashboardPeriod period,
+    /// Sucursal elegida (solo admin o superior; null = todas).
+    String? branch,
+    @Default(<ActivityEntry>[]) List<ActivityEntry> activity,
+    @Default(false) bool activityLoaded,
+    String? activityError,
   }) = _DashboardState;
 }

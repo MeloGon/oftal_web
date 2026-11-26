@@ -1,290 +1,107 @@
-import 'package:flutter/material.dart';
 import 'package:oftal_web/core/data/providers/infrastructure_providers.dart';
-import 'package:oftal_web/core/enums/enums.dart';
-import 'package:oftal_web/features/settings/viewmodels/mounts/mounts_state.dart';
+import 'package:oftal_web/features/settings/viewmodels/inventory/inventory_state.dart';
 import 'package:oftal_web/shared/models/shared_models.dart';
-import 'package:oftal_web/shared/utils/random_id_generator.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 
 part 'mounts_provider.g.dart';
 
+/// Inventario de armazones (= `MountsStore` de Angular). Las acciones devuelven el
+/// mensaje de error o null; alta, edición y baja quedan en la auditoría.
 @riverpod
 class Mounts extends _$Mounts {
-  final brandController = TextEditingController();
-  final modelController = TextEditingController();
-  final colorController = TextEditingController();
-  final descriptionController = TextEditingController();
-  final priceController = TextEditingController();
-  final optiqueNameController = TextEditingController();
-  final barcodeController = TextEditingController();
-  final existencesController = TextEditingController();
-  final providerController = TextEditingController();
-  final searchController = TextEditingController();
+  int _lastRequest = 0;
 
   @override
-  MountsState build() {
-    ref.onDispose(() {
-      brandController.dispose();
-      modelController.dispose();
-      colorController.dispose();
-      descriptionController.dispose();
-      priceController.dispose();
-      optiqueNameController.dispose();
-      barcodeController.dispose();
-      existencesController.dispose();
-      providerController.dispose();
-      searchController.dispose();
-    });
-    Future.microtask(() async {
-      await fetchPage(offset: 0, limit: state.rowsPerPage);
-    });
-    return const MountsState();
+  InventoryState<MountModel> build() {
+    Future.microtask(load);
+    return const InventoryState<MountModel>();
   }
 
-  Future<void> fetchPage({required int offset, required int limit}) async {
-    state = state.copyWith(isLoading: true);
-    final result = await ref
-        .read(mountRepositoryProvider)
-        .fetchPage(offset: offset, limit: limit);
-    result.fold(
-      (failure) => state = state.copyWith(
-        errorMessage: failure.message,
-        snackbarConfig: SnackbarConfigModel(
-          title: 'Error',
-          type: SnackbarEnum.error,
-        ),
-        isLoading: false,
-      ),
-      (data) {
-        final estimatedTotal = data.hasMore
-            ? offset + data.items.length + limit
-            : offset + data.items.length;
-        state = state.copyWith(
-          mounts: data.items,
-          offset: offset,
-          totalCount: estimatedTotal,
-          hasMore: data.hasMore,
-          isLoading: false,
-        );
-      },
+  Future<void> load() async {
+    final request = ++_lastRequest;
+    state = state.copyWith(loading: true, clearError: true);
+    final repo = ref.read(mountRepositoryProvider);
+    final pageF = repo.listInventory(query: state.query, branch: state.branch, stock: state.stock.name, page: state.page, pageSize: state.pageSize);
+    final countsF = repo.countByStock(query: state.query, branch: state.branch);
+    final page = await pageF;
+    final counts = await countsF;
+    if (request != _lastRequest || !ref.mounted) return;
+    page.fold(
+      (f) => state = state.copyWith(loading: false, loaded: true, error: f.message),
+      (r) => state = state.copyWith(loading: false, loaded: true, items: r.items, total: r.total),
     );
+    counts.fold((_) {}, (c) => state = state.copyWith(counts: c));
   }
 
-  void changeRowsPerPage(int newSize) {
-    state = state.copyWith(rowsPerPage: newSize);
-    fetchPage(offset: 0, limit: newSize);
+  void search(String query) {
+    state = state.copyWith(query: query.trim(), page: 1);
+    load();
   }
 
-  Future<void> searchMounts() async {
-    final query = searchController.text.trim();
-    if (query.isEmpty) {
-      state = state.copyWith(isSearchMode: false);
-      await fetchPage(offset: 0, limit: state.rowsPerPage);
-      return;
-    }
-    state = state.copyWith(isLoading: true, isSearchMode: true);
-    final result = await ref.read(mountRepositoryProvider).searchMounts(query);
-    result.fold(
-      (failure) => state = state.copyWith(
-        errorMessage: failure.message,
-        snackbarConfig: SnackbarConfigModel(
-          title: 'Error',
-          type: SnackbarEnum.error,
-        ),
-        isLoading: false,
-      ),
-      (mounts) => state = state.copyWith(
-        mounts: mounts,
-        totalCount: mounts.length,
-        isLoading: false,
-      ),
-    );
+  void setBranch(String? branch) {
+    state = state.copyWith(branch: branch, clearBranch: branch == null, page: 1);
+    load();
   }
 
-  Future<void> clearSearch() async {
-    searchController.clear();
-    state = state.copyWith(isSearchMode: false);
-    await fetchPage(offset: 0, limit: state.rowsPerPage);
+  void setStock(StockFilter stock) {
+    state = state.copyWith(stock: stock, page: 1);
+    load();
   }
 
-  Future<void> addMount() async {
-    state = state.copyWith(isLoading: true);
-    try {
-      final isUpdate = state.selectedMount != null;
-      final oldMount = state.selectedMount;
-      final mount = isUpdate ? _createMount(isForEdit: true) : _createMount();
-      final result = isUpdate
-          ? await ref.read(mountRepositoryProvider).updateMount(mount)
-          : await ref.read(mountRepositoryProvider).insertMount(mount);
-      result.fold(
-        (failure) => state = state.copyWith(
-          errorMessage: failure.message,
-          isLoading: false,
-          snackbarConfig: SnackbarConfigModel(
-            title: 'Error',
-            type: SnackbarEnum.error,
-          ),
-        ),
-        (_) async {
-          await _logMount(
-            action: isUpdate ? 'update_mount' : 'create_mount',
-            mount: mount,
-            oldMount: isUpdate ? oldMount : null,
-          );
-          state = state.copyWith(
-            snackbarConfig: SnackbarConfigModel(
-              title: 'Aviso',
-              type: SnackbarEnum.success,
-            ),
-            errorMessage: isUpdate
-                ? 'Montura actualizada correctamente'
-                : 'Montura creada correctamente',
-          );
-          if (isUpdate) {
-            state = state.copyWith(selectedMount: null);
-          }
-          clearAddMountForm();
-          await fetchPage(offset: state.offset, limit: state.rowsPerPage);
-        },
-      );
-    } catch (e) {
-      state = state.copyWith(
-        errorMessage: e.toString(),
-        isLoading: false,
-        snackbarConfig: SnackbarConfigModel(
-          title: 'Error',
-          type: SnackbarEnum.error,
-        ),
-      );
-    } finally {
-      state = state.copyWith(isLoading: false);
-    }
+  void goToPage(int page) {
+    state = state.copyWith(page: page);
+    load();
   }
 
-  void clearAddMountForm() {
-    descriptionController.clear();
-    modelController.clear();
-    brandController.clear();
-    existencesController.clear();
-    colorController.clear();
-    priceController.clear();
-    providerController.clear();
-    optiqueNameController.clear();
-    barcodeController.clear();
+  void changePageSize(int size) {
+    state = state.copyWith(pageSize: size, page: 1);
+    load();
   }
 
-  MountModel _createMount({bool isForEdit = false}) {
-    final id = generateRandomId(17).toInt();
-    return MountModel(
-      id: isForEdit ? state.selectedMount?.id ?? 0 : id,
-      brand: brandController.text,
-      model: modelController.text,
-      color: colorController.text,
-      description: descriptionController.text,
-      price: double.tryParse(priceController.text) ?? 0,
-      opticName: optiqueNameController.text,
-      barcode: 'codigo barra de prueba',
-      stock: int.tryParse(existencesController.text) ?? 0,
-    );
-  }
+  Map<String, dynamic> _detail(MountModel m) => {
+    'marca': m.brand,
+    'modelo': m.model,
+    'color': m.color,
+    'precio': m.price,
+    'existencias': m.stock,
+    'sucursal': m.opticName,
+  };
 
-  void openAddMountDialog() {
-    state = state.copyWith(isAddMountDialogOpen: true);
-  }
-
-  void closeAddMountDialog() {
-    state = state.copyWith(isAddMountDialogOpen: false);
-  }
-
-  void clearErrorMessage() {
-    state = state.copyWith(errorMessage: '', snackbarConfig: null);
-  }
-
-  Future<void> deleteMount(int id) async {
-    state = state.copyWith(isLoading: true);
-    MountModel? deleted;
-    for (final m in state.mounts) {
-      if (m.id == id) {
-        deleted = m;
-        break;
-      }
-    }
-    final result = await ref.read(mountRepositoryProvider).deleteMount(id);
-    result.fold(
-      (failure) => state = state.copyWith(
-        errorMessage: failure.message,
-        isLoading: false,
-        snackbarConfig: SnackbarConfigModel(
-          title: 'Error',
-          type: SnackbarEnum.error,
-        ),
-      ),
-      (_) async {
-        await _logMount(
-          action: 'delete_mount',
-          mount: deleted,
-          entityId: '$id',
-        );
-        state = state.copyWith(
-          snackbarConfig: SnackbarConfigModel(
-            title: 'Aviso',
-            type: SnackbarEnum.success,
-          ),
-          errorMessage: 'Montura eliminada correctamente',
-        );
-        await fetchPage(offset: state.offset, limit: state.rowsPerPage);
-      },
-    );
-  }
-
-  // ─── Audit logging ──────────────────────────────────────────────────────────
-
-  String get _userEmail =>
-      Supabase.instance.client.auth.currentUser?.email ?? '';
-
-  Map<String, dynamic> _mountFields(MountModel m) => {
-        'brand': m.brand,
-        'model': m.model,
-        'color': m.color,
-        'price': m.price,
-        'stock': m.stock,
-        'opticName': m.opticName,
-      };
-
-  /// Best-effort audit log; failure must not block the mount operation.
-  Future<void> _logMount({
-    required String action,
-    MountModel? mount,
-    MountModel? oldMount,
-    String? entityId,
-  }) async {
-    if (mount == null && entityId == null) return;
-    final detail = <String, dynamic>{
-      if (mount != null) ..._mountFields(mount),
-      if (oldMount != null) 'old': _mountFields(oldMount),
-      if (mount != null && oldMount != null) 'new': _mountFields(mount),
-    };
+  Future<void> _audit(String action, String id, MountModel m) async {
     await ref.read(auditLogRepositoryProvider).log(
-          action: action,
-          entity: 'mount',
-          entityId: entityId ?? '${mount?.id ?? ''}',
-          userEmail: _userEmail,
-          detail: detail,
-        );
+      action: action,
+      entity: 'mount',
+      entityId: id,
+      userEmail: ref.read(supabaseClientProvider).auth.currentUser?.email ?? '',
+      detail: _detail(m),
+    );
   }
 
-  Future<void> editMount(MountModel mount) async {
-    openAddMountDialog();
-    state = state.copyWith(selectedMount: mount);
-    brandController.text = mount.brand;
-    modelController.text = mount.model;
-    colorController.text = mount.color;
-    descriptionController.text = mount.description;
-    priceController.text = mount.price.toString();
-    optiqueNameController.text = mount.opticName;
-    barcodeController.text = mount.barcode;
-    existencesController.text = mount.stock.toString();
-    providerController.text = 'mount';
+  Future<String?> save(MountModel mount) async {
+    final repo = ref.read(mountRepositoryProvider);
+    if (mount.id.isEmpty) {
+      final r = await repo.insertMount(mount);
+      return r.fold((f) => f.message, (created) {
+        _audit('create_mount', created.id, mount);
+        load();
+        return null;
+      });
+    }
+    final r = await repo.updateMount(mount);
+    return r.fold((f) => f.message.replaceFirst(RegExp(r'^Exception: '), ''), (_) {
+      _audit('update_mount', mount.id, mount);
+      load();
+      return null;
+    });
+  }
+
+  /// Devuelve (error, 'deleted' | 'archived').
+  Future<({String? error, String? outcome})> remove(MountModel mount) async {
+    final r = await ref.read(mountRepositoryProvider).deleteMount(mount.id);
+    return r.fold((f) => (error: f.message, outcome: null), (outcome) {
+      _audit(outcome == 'archived' ? 'archive_mount' : 'delete_mount', mount.id, mount);
+      load();
+      return (error: null, outcome: outcome);
+    });
   }
 }

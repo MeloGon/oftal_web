@@ -8,10 +8,23 @@ abstract class MountRepository {
     required int offset,
     required int limit,
   });
-  Future<Either<Failure, MountModel>> getMountById(int id);
-  Future<Either<Failure, Unit>> insertMount(MountModel mount);
+  Future<Either<Failure, MountModel>> insertMount(MountModel mount);
   Future<Either<Failure, Unit>> updateMount(MountModel mount);
-  Future<Either<Failure, Unit>> deleteMount(int id);
-  Future<Either<Failure, Unit>> decrementStock(int id, int currentStock);
-  Future<Either<Failure, Unit>> incrementStock(int id);
+  /// Borra si nunca se vendió; si ya se vendió, lo archiva (lo decide la DB).
+  Future<Either<Failure, String>> deleteMount(String id);
+  Future<Either<Failure, Unit>> incrementStock(String id);
+  Future<Either<Failure, ({List<MountModel> items, int total})>> listInventory({
+    String query = '',
+    String? branch,
+    String stock = 'all',
+    int page = 1,
+    int pageSize = 25,
+  });
+  Future<Either<Failure, ({int all, int low, int out})>> countByStock({String query = '', String? branch});
+  Future<Either<Failure, ({List<MountModel> items, int total})>> searchForSale({
+    String query = '',
+    String? branch,
+    int page = 1,
+    int pageSize = 10,
+  });
 }

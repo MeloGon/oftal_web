@@ -1,4 +1,5 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:oftal_web/shared/utils/escape_like.dart';
 import 'package:oftal_web/shared/models/shared_models.dart';
 
 abstract class ExpenseRemoteDataSource {
@@ -10,6 +11,13 @@ abstract class ExpenseRemoteDataSource {
     int limit = 20,
   });
   Future<List<ExpenseModel>> getExpensesByDateRange(String from, String to);
+  /// Página [page] (desde 1) con el total: descripción o comprobante y sucursal.
+  Future<({List<ExpenseModel> items, int total})> searchTable({
+    String query = '',
+    String? branch,
+    int page = 1,
+    int pageSize = 25,
+  });
   Future<void> insertExpense(ExpenseModel expense);
   Future<void> updateExpense(ExpenseModel expense);
   Future<void> deleteExpense(String id);
@@ -94,7 +102,7 @@ class ExpenseRemoteDataSourceImpl implements ExpenseRemoteDataSource {
     final response = await client
         .from('categorias_egresos')
         .select()
-        .order('nombre');
+        .order('nombre', ascending: true);
     return response
         .map((json) => ExpenseCategoryModel.fromJson(json))
         .toList();
@@ -131,6 +139,32 @@ class ExpenseRemoteDataSourceImpl implements ExpenseRemoteDataSource {
       result[cat] = (result[cat] ?? 0) + amount;
     }
     return result;
+  }
+
+  @override
+  Future<({List<ExpenseModel> items, int total})> searchTable({
+    String query = '',
+    String? branch,
+    int page = 1,
+    int pageSize = 25,
+  }) async {
+    var q = client.from('egresos').select('*, categorias_egresos(nombre, color)');
+    final text = query.trim();
+    if (text.isNotEmpty) {
+      final e = escapeLikeInOr(text);
+      q = q.or('descripcion.ilike.%$e%,comprobante.ilike.%$e%');
+    }
+    if (branch != null) q = q.eq('sucursal', branch);
+    final from = (page - 1) * pageSize;
+    final response = await q
+        .order('fecha', ascending: false)
+        .order('created_at', ascending: false)
+        .range(from, from + pageSize - 1)
+        .count(CountOption.exact);
+    return (
+      items: response.data.map((json) => ExpenseModel.fromJson(json)).toList(),
+      total: response.count,
+    );
   }
 }
 

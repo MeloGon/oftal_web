@@ -1,580 +1,279 @@
-import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
-import 'package:shadcn_ui/shadcn_ui.dart';
-import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:oftal_web/core/data/providers/infrastructure_providers.dart';
-import 'package:oftal_web/core/enums/enums.dart';
-import 'package:oftal_web/shared/providers/providers.dart';
-import 'package:oftal_web/features/sell/viewmodels/sell_form_controllers.dart';
 import 'package:oftal_web/features/sell/viewmodels/sell_state.dart';
+import 'package:oftal_web/shared/layouts/dashboard/dashboard_nav.dart';
 import 'package:oftal_web/shared/models/shared_models.dart';
-import 'package:oftal_web/shared/utils/random_id_generator.dart';
-import 'package:oftal_web/shared/services/receipt_pdf_service.dart';
+import 'package:oftal_web/shared/providers/providers.dart';
+import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 part 'sell_provider.g.dart';
 
+/// No abruma al vendedor con el inventario entero de una vez.
+const catalogPageSize = 10;
+
+/// Lo que queda de la venta recién creada, para el recibo después de reiniciar.
+typedef SellSnapshot = ({SalesModel sale, List<SalesDetailsModel> items});
+
+/// Vender (= `SellStore` de Angular): paciente, catálogo, carrito, cobro y confirmar.
+/// keepAlive: el carrito no se pierde al cambiar de pantalla.
 @Riverpod(keepAlive: true)
 class Sell extends _$Sell {
-  late final SellFormControllers _form;
-
-  TextEditingController get searchController => _form.search;
-  TextEditingController get searchItemToSellController => _form.searchItemToSell;
-  TextEditingController get importController => _form.import_;
-  TextEditingController get discountController => _form.discount;
-  TextEditingController get totalController => _form.total;
-  TextEditingController get accountController => _form.account;
-  TextEditingController get restController => _form.rest;
-  TextEditingController get dateController => _form.date;
-  DateTime get selectedDate => _form.selectedDate;
+  int _nextLocalId = 1;
+  /// Sucursales donde el descuento de un vendedor exige autorización. Fuera del estado:
+  /// sobrevive al reinicio que sigue a cada venta.
+  List<String> _authBranches = const [];
 
   @override
   SellState build() {
-    _form = SellFormControllers();
-    ref.onDispose(_form.dispose);
-    return SellState(selectedBranch: _defaultBranch);
+    Future.microtask(loadDiscountPolicy);
+    return _initial();
   }
 
-  BranchEnum get _defaultBranch {
-    final branchName = ref.read(authProvider).profile?.branchName ?? '';
-    return BranchEnum.values.firstWhere(
-      (e) => e.name == branchName,
-      orElse: () => BranchEnum.oftalvision,
-    );
+  SellState _initial() => SellState(
+    branch: ref.read(authProvider).profile?.branchName ?? '',
+    date: DateTime.now(),
+  );
+
+  String? get _role => ref.read(authProvider).profile?.role;
+
+  /// Supervisor y admin descuentan directo; un vendedor, salvo que su sucursal (o la de
+  /// la venta) exija autorización. El servidor lo vuelve a comprobar al guardar.
+  bool get discountNeedsAuth {
+    if (hasRole(_role, 'supervisor')) return false;
+    final profileBranch = ref.read(authProvider).profile?.branchName ?? '';
+    return _authBranches.contains(state.branch) || _authBranches.contains(profileBranch);
   }
 
-  void updateDate(DateTime date) {
-    _form.updateDate(date);
+  bool get discountAuthorized =>
+      !discountNeedsAuth || state.discount <= 0 || state.discount <= state.authorizedDiscount;
+
+  bool get canConfirm {
+    final s = state;
+    if (s.patient == null || s.seller == null || s.branch.trim().isEmpty || s.cart.isEmpty) return false;
+    if (s.account > 0 && s.paymentMethod == null) return false;
+    return discountAuthorized;
   }
 
-  void resetState() {
-    _form.clearAll();
-    state = const SellState();
-    state = state.copyWith(
-      selectedInitialPaymentMethod: null,
-      selectedBranch: _defaultBranch,
-    );
+  Future<void> loadDiscountPolicy() async {
+    try {
+      _authBranches = await ref.read(discountRemoteDataSourceProvider).branchesRequiringAuth();
+      state = state.copyWith();
+    } catch (_) {
+      // Si falla, el servidor igual hace cumplir la regla al guardar.
+    }
   }
 
-  Future<void> searchPatient() async {
-    state = state.copyWith(isLoading: true);
+  /// Devuelve el mensaje de error, o null si quedó autorizado hasta el descuento actual.
+  Future<String?> authorizeDiscount(String email, String password) async {
+    final amount = state.discount;
+    try {
+      await ref.read(discountRemoteDataSourceProvider).authorize(email, password, amount);
+      state = state.copyWith(
+        authorizedDiscount: amount > state.authorizedDiscount ? amount : state.authorizedDiscount,
+      );
+      return null;
+    } catch (e) {
+      return e.toString().replaceFirst(RegExp(r'^Exception: '), '');
+    }
+  }
+
+  // ─── Paso 1: paciente ──────────────────────────────────────
+
+  Future<void> searchPatients(String query) async {
+    state = state.copyWith(searchingPatients: true, clearPatientsError: true);
     final result = await ref
         .read(patientRepositoryProvider)
-        .searchPatients(searchController.text);
+        .searchTable(query: query, page: 1, pageSize: 20);
     result.fold(
-      (failure) =>
-          state = state.copyWith(
-            errorMessage: failure.message,
-            isLoading: false,
-            patients: [],
-            snackbarConfig: SnackbarConfigModel(
-              title: 'Error',
-              type: SnackbarEnum.error,
-            ),
-          ),
-      (patients) =>
-          state = state.copyWith(patients: patients, isLoading: false),
+      (f) => state = state.copyWith(patients: [], searchingPatients: false, patientsSearched: true, patientsError: f.message),
+      (r) => state = state.copyWith(patients: r.items, searchingPatients: false, patientsSearched: true),
     );
   }
 
+  /// Fija al paciente y trae los vendedores (paso 3) y su graduación más reciente.
   Future<void> selectPatient(PatientModel patient) async {
-    await _getSellers();
+    state = state.copyWith(patient: patient, patients: [], patientsSearched: false);
+    final sellers = await ref.read(sellerRepositoryProvider).getSellers();
+    final reviews = await ref.read(reviewRepositoryProvider).getReviewsByPatient(patient.id);
     state = state.copyWith(
-      selectedPatient: patient,
-      idRemision: generateRandomId(17).toString(),
-      idFolio: generateRandomId(6).toString(),
+      sellers: sellers.getOrElse((_) => state.sellers),
+      reviews: reviews.getOrElse((_) => state.reviews),
     );
   }
 
-  Future<void> selectPatientAndOption(
-    PatientModel patient,
-    SellItemOptionsEnum itemOption,
-  ) async {
-    await _getSellers();
+  void clearPatientSearch() => state = state.copyWith(patients: [], patientsSearched: false);
+
+  /// Vuelve al inicio: sin paciente ni carrito.
+  void reset() => state = _initial();
+
+  // ─── Paso 2: catálogo y carrito ────────────────────────────
+
+  void setCatalogOption(CatalogOption option) => state = state.copyWith(
+    catalogOption: option,
+    mounts: [],
+    resins: [],
+    catalogPage: 1,
+    catalogTotal: 0,
+    catalogSearched: false,
+  );
+
+  void setCatalogBranch(String? branch) =>
+      state = state.copyWith(catalogBranch: branch, clearCatalogBranch: branch == null, catalogPage: 1);
+
+  Future<void> searchCatalog(String query, [int page = 1]) async {
     state = state.copyWith(
-      selectedPatient: patient,
-      selectedItemOption: itemOption,
-      idRemision: generateRandomId(17).toString(),
-      idFolio: generateRandomId(6).toString(),
+      searchingCatalog: true,
+      clearCatalogError: true,
+      catalogQuery: query,
+      catalogPage: page,
+      catalogSearched: true,
     );
-  }
-
-  void selectInitialPaymentMethod(PaymentMethodEnum? method) {
-    state = state.copyWith(selectedInitialPaymentMethod: method);
-  }
-
-  void selectDiscountReason(DiscountReasonEnum discountReason) {
-    state = state.copyWith(selectedDiscountReason: discountReason);
-  }
-
-  void selectItemOption(SellItemOptionsEnum itemOption) {
-    state = state.copyWith(selectedItemOption: itemOption);
-  }
-
-  void selectOptionToSell(OptionsToSellEnum option) {
-    state = state.copyWith(selectedOptionToSell: option);
-    clearProductsToChoose(option);
-  }
-
-  void clearProductsToChoose(OptionsToSellEnum option) {
-    switch (option) {
-      case OptionsToSellEnum.mount:
-        state = state.copyWith(resins: []);
-        break;
-      case OptionsToSellEnum.resin:
-        state = state.copyWith(mounts: []);
-        break;
-      case OptionsToSellEnum.others:
-        break;
-    }
-  }
-
-  void selectItemToSell(dynamic item) {
-    if (state.selectedOptionToSell == OptionsToSellEnum.mount) {
-      final itemParsed = item as MountModel;
-      final itemToSell = SalesDetailsModel(
-        id: generateRandomId(17).toInt(),
-        idRemision: state.idRemision.toString(),
-        folioSale: state.idFolio.toString(),
-        idOftalmico: itemParsed.id,
-        dateSale:
-            DateFormat('dd-MMM-yy')
-                .format(DateFormat('dd-MM-yyyy').parse(dateController.text))
-                .toString(),
-        patient: state.selectedPatient?.name,
-        idMount: itemParsed.id,
-        mountBrand: itemParsed.brand,
-        mountModel: itemParsed.model,
-        mountColor: itemParsed.color,
-        mountQuantity: itemParsed.stock.toString(),
-        mountPrice: itemParsed.price,
-        mountText: itemParsed.description,
-        updatedDate:
-            DateFormat('yyyy-MM-dd')
-                .format(DateFormat('dd-MM-yyyy').parse(dateController.text))
-                .toString(),
-      );
-      state = state.copyWith(itemsToSell: [...state.itemsToSell, itemToSell]);
-    } else {
-      final itemParsed = item as ResinModel;
-      final itemToSell = SalesDetailsModel(
-        id: generateRandomId(17).toInt(),
-        idRemision: state.idRemision.toString(),
-        folioSale: state.idFolio.toString(),
-        description: itemParsed.description,
-        design: itemParsed.design,
-        line: itemParsed.line,
-        material: itemParsed.material,
-        technology: itemParsed.technology,
-        patient: state.selectedPatient?.name,
-        dateSale:
-            DateFormat('dd-MMM-yy')
-                .format(DateFormat('dd-MM-yyyy').parse(dateController.text))
-                .toString(),
-        text: itemParsed.text,
-        quantity: itemParsed.quantity.toString(),
-        price: itemParsed.price,
-        updatedDate:
-            DateFormat('yyyy-MM-dd')
-                .format(DateFormat('dd-MM-yyyy').parse(dateController.text))
-                .toString(),
-      );
-      state = state.copyWith(itemsToSell: [...state.itemsToSell, itemToSell]);
-    }
-    _recalculateTotals();
-    state = state.copyWith(
-      snackbarConfig: SnackbarConfigModel(
-        title: 'Aviso',
-        type: SnackbarEnum.success,
-      ),
-      errorMessage: 'Item añadido correctamente',
-    );
-  }
-
-  void _recalculateTotals() {
-    final total = state.itemsToSell.fold(
-      0.0,
-      (prev, e) => prev + (e.mountPrice ?? e.price ?? 0.0),
-    );
-    importController.text = total.toString();
-    discountController.text = '0';
-    totalController.text = total.toString();
-    accountController.text = '0';
-    restController.text = total.toString();
-  }
-
-  void applyDiscount() {
-    final total =
-        double.parse(importController.text) -
-        double.parse(discountController.text);
-    totalController.text = total.toString();
-    restController.text =
-        (total - double.parse(accountController.text)).toString();
-  }
-
-  void leaveAccount() {
-    final total =
-        double.parse(importController.text) -
-        double.parse(discountController.text);
-    restController.text =
-        (total - double.parse(accountController.text)).toString();
-  }
-
-  Future<void> createSale() async {
-    if (state.selectedSeller == null) {
-      state = state.copyWith(
-        errorMessage: 'Debes seleccionar un vendedor antes de crear la venta',
-        snackbarConfig: SnackbarConfigModel(
-          title: 'Aviso',
-          type: SnackbarEnum.error,
-        ),
+    if (state.catalogOption == CatalogOption.mount) {
+      final r = await ref
+          .read(mountRepositoryProvider)
+          .searchForSale(query: query, branch: state.catalogBranch, page: page, pageSize: catalogPageSize);
+      r.fold(
+        (f) => state = state.copyWith(searchingCatalog: false, mounts: [], catalogTotal: 0, catalogError: f.message),
+        (d) => state = state.copyWith(searchingCatalog: false, mounts: d.items, catalogTotal: d.total),
       );
       return;
     }
-    if (state.selectedBranch == null) {
-      state = state.copyWith(
-        errorMessage: 'Debes seleccionar una sucursal antes de crear la venta',
-        snackbarConfig: SnackbarConfigModel(
-          title: 'Aviso',
-          type: SnackbarEnum.error,
-        ),
-      );
-      return;
-    }
-    state = state.copyWith(isLoading: true);
-    _checkDate();
-    try {
-      //print('VENTA ${state.itemsToSell[0].folioSale}');
-      await _deleteItemsInDatabase();
-      final insertResult = await ref
-          .read(saleRepositoryProvider)
-          .insertSalesDetails(state.itemsToSell);
-      insertResult.fold(
-        (failure) =>
-            state = state.copyWith(
-              errorMessage: failure.message,
-              snackbarConfig: SnackbarConfigModel(
-                title: 'Error',
-                type: SnackbarEnum.error,
-              ),
-              isLoading: false,
-            ),
-        (_) => _createShortSale(),
-      );
-    } catch (e) {
-      state = state.copyWith(
-        errorMessage: e.toString(),
-        snackbarConfig: SnackbarConfigModel(
-          title: 'Error',
-          type: SnackbarEnum.error,
-        ),
-        isLoading: false,
-      );
-    } finally {
-      state = state.copyWith(isLoading: false);
-    }
-  }
-
-  Future<void> _deleteItemsInDatabase() async {
-    for (var item in state.itemsToSell) {
-      if (item.idOftalmico != null && item.idOftalmico != 0) {
-        final mountResult = await ref
-            .read(mountRepositoryProvider)
-            .getMountById(item.idOftalmico!);
-        await mountResult.fold(
-          (failure) async {},
-          (mount) async {
-            await ref
-                .read(mountRepositoryProvider)
-                .decrementStock(mount.id, mount.stock);
-          },
-        );
-      }
-    }
-  }
-
-  void _checkDate() {
-    final updatedDate =
-        state.itemsToSell
-            .map(
-              (item) => item.copyWith(
-                updatedDate:
-                    DateFormat('yyyy-MM-dd')
-                        .format(
-                          DateFormat('dd-MM-yyyy').parse(dateController.text),
-                        )
-                        .toString(),
-                dateSale:
-                    DateFormat('dd-MMM-yy')
-                        .format(
-                          DateFormat('dd-MM-yyyy').parse(dateController.text),
-                        )
-                        .toString(),
-              ),
-            )
-            .toList();
-    state = state.copyWith(itemsToSell: updatedDate);
-  }
-
-  Future<void> _createShortSale() async {
-    try {
-      final sale = SalesModel(
-        id: state.idRemision,
-        branch: state.selectedBranch?.name,
-        date:
-            DateFormat('dd-MMM-yy')
-                .format(
-                  DateFormat('dd-MM-yyyy').parse(dateController.text),
-                )
-                .toString(),
-        updatedDate:
-            DateFormat('yyyy-MM-dd')
-                .format(
-                  DateFormat('dd-MM-yyyy').parse(dateController.text),
-                )
-                .toString(),
-        fechaVentaIso:
-            DateFormat('yyyy-MM-dd')
-                .format(
-                  DateFormat('dd-MM-yyyy').parse(dateController.text),
-                )
-                .toString(),
-        patient: state.selectedPatient?.name,
-        authorName: state.selectedSeller?.name ?? '',
-        total: double.parse(importController.text),
-        discount: double.parse(discountController.text),
-        totalWithDiscount: double.parse(totalController.text),
-        account: double.parse(accountController.text),
-        rest: double.parse(restController.text),
-        folioSale: state.itemsToSell[0].folioSale,
-      );
-      final result = await ref
-          .read(saleRepositoryProvider)
-          .insertShortSale(sale);
-      result.fold(
-        (failure) =>
-            state = state.copyWith(
-              errorMessage: failure.message,
-              snackbarConfig: SnackbarConfigModel(
-                title: 'Error',
-                type: SnackbarEnum.error,
-              ),
-              isLoading: false,
-            ),
-        (_) async {
-          final account = double.tryParse(accountController.text) ?? 0;
-          if (account > 0 && state.idRemision.isNotEmpty) {
-            final saleDate = DateFormat(
-              'yyyy-MM-dd',
-            ).format(DateFormat('dd-MM-yyyy').parse(dateController.text));
-            final userId = ref.read(authProvider).profile?.id;
-            final initialPayment = PaymentModel(
-              idRemision: state.idRemision,
-              monto: account,
-              fechaPago: saleDate,
-              metodoPago: state.selectedInitialPaymentMethod?.value ?? 'otro',
-              registradoPor: userId,
-              notas: 'Pago inicial de venta',
-              paymentType: 'nueva_venta',
-            );
-            await ref
-                .read(paymentRepositoryProvider)
-                .insertPayment(initialPayment);
-          }
-          // Capture before reset so PDF has all data
-          final details = List<SalesDetailsModel>.from(state.itemsToSell);
-          state = state.copyWith(
-            isLoading: false,
-            snackbarConfig: SnackbarConfigModel(
-              title: 'Aviso',
-              type: SnackbarEnum.success,
-            ),
-            errorMessage: 'Venta realizada correctamente',
-          );
-          Future.microtask(resetState);
-          await _generatePdf(sale, details);
-        },
-      );
-    } catch (e) {
-      state = state.copyWith(
-        errorMessage: e.toString(),
-        snackbarConfig: SnackbarConfigModel(
-          title: 'Error',
-          type: SnackbarEnum.error,
-        ),
-        isLoading: false,
-      );
-    } finally {
-      state = state.copyWith(isLoading: false);
-    }
-  }
-
-  void cancelSale() {
-    state = state.copyWith(
-      selectedPatient: null,
-      patients: [],
-      itemsToSell: [],
-      selectedDiscountReason: null,
-      selectedItemOption: null,
-      selectedOptionToSell: null,
-      selectedInitialPaymentMethod: null,
-    );
-    _form.search.clear();
-    _form.searchItemToSell.clear();
-    _form.resetTotals();
-  }
-
-  Future<void> getViewMeasurements() async {
-    state = state.copyWith(isLoading: true);
-    final result = await ref
-        .read(reviewRepositoryProvider)
-        .getReviewsByPatient(state.selectedPatient?.name ?? '');
-    result.fold(
-      (failure) =>
-          state = state.copyWith(
-            errorMessage: failure.message,
-            isLoading: false,
-            snackbarConfig: SnackbarConfigModel(
-              title: 'Error',
-              type: SnackbarEnum.error,
-            ),
-          ),
-      (reviews) {
-        if (reviews.isNotEmpty) {
-          state = state.copyWith(reviews: reviews, isLoading: false);
-        } else {
-          state = state.copyWith(
-            errorMessage: 'No se encontraron mediciones',
-            isLoading: false,
-            snackbarConfig: SnackbarConfigModel(
-              title: 'Aviso',
-              type: SnackbarEnum.error,
-            ),
-          );
-        }
-      },
-    );
-  }
-
-  Future<void> getMounts() async {
-    state = state.copyWith(isLoading: true);
-    final result = await ref
-        .read(mountRepositoryProvider)
-        .searchMounts(searchItemToSellController.text);
-    result.fold(
-      (failure) =>
-          state = state.copyWith(
-            errorMessage: failure.message,
-            isLoading: false,
-            snackbarConfig: SnackbarConfigModel(
-              title: 'Error',
-              type: SnackbarEnum.error,
-            ),
-          ),
-      (mounts) =>
-          state = state.copyWith(
-            mounts: mounts.where((m) => m.stock > 0).toList(),
-            isLoading: false,
-          ),
-    );
-  }
-
-  Future<void> getResin() async {
-    state = state.copyWith(isLoading: true);
-    final result = await ref
+    final r = await ref
         .read(resinRepositoryProvider)
-        .searchResins(searchItemToSellController.text);
-    result.fold(
-      (failure) =>
-          state = state.copyWith(
-            errorMessage: failure.message,
-            isLoading: false,
-            snackbarConfig: SnackbarConfigModel(
-              title: 'Error',
-              type: SnackbarEnum.error,
-            ),
-          ),
-      (resins) => state = state.copyWith(resins: resins, isLoading: false),
+        .searchPage(query: query, page: page, pageSize: catalogPageSize);
+    r.fold(
+      (f) => state = state.copyWith(searchingCatalog: false, resins: [], catalogTotal: 0, catalogError: f.message),
+      (d) => state = state.copyWith(searchingCatalog: false, resins: d.items, catalogTotal: d.total),
     );
   }
 
-  void clearErrorMessage() {
-    state = state.copyWith(errorMessage: '', snackbarConfig: null);
-  }
+  Future<void> setCatalogPage(int page) => searchCatalog(state.catalogQuery, page);
 
-  void updateItemPrice(int index, double newPrice) {
-    final items = List<SalesDetailsModel>.from(state.itemsToSell);
-    final item = items[index];
-    final updated =
-        item.mountPrice != null
-            ? item.copyWith(mountPrice: newPrice)
-            : item.copyWith(price: newPrice);
-    items[index] = updated;
-    state = state.copyWith(itemsToSell: items);
-    // Recalculate keeping existing discount and account
-    final total = items.fold(
-      0.0,
-      (prev, e) => prev + (e.mountPrice ?? e.price ?? 0.0),
-    );
-    importController.text = total.toString();
-    final discount = double.tryParse(discountController.text) ?? 0;
-    final totalWithDiscount = total - discount;
-    totalController.text = totalWithDiscount.toString();
-    final account = double.tryParse(accountController.text) ?? 0;
-    restController.text = (totalWithDiscount - account).toString();
-  }
+  int mountCount(MountModel m) => state.cart.where((l) => l.item.idMount == m.id).length;
+  int resinCount(ResinModel r) => state.cart.where((l) => !l.isMount && l.item.idOftalmico == r.id).length;
+  int remainingStock(MountModel m) => m.stock - mountCount(m);
 
-  void removeItemToSell(int index) {
-    state = state.copyWith(
-      itemsToSell: List.from(state.itemsToSell)..removeAt(index),
-      snackbarConfig: SnackbarConfigModel(
-        title: 'Aviso',
-        type: SnackbarEnum.success,
+  void addMount(MountModel m) {
+    if (remainingStock(m) <= 0) return;
+    _addLine(
+      SalesDetailsModel(
+        patient: state.patient?.name,
+        idMount: m.id,
+        mountBrand: m.brand,
+        mountModel: m.model,
+        mountColor: m.color,
+        mountQuantity: '1',
+        mountPrice: m.price,
+        mountText: m.description,
       ),
-      errorMessage: 'Item eliminado de la nota de venta',
-    );
-    final total = state.itemsToSell.fold(
-      0.0,
-      (prev, e) => prev + (e.mountPrice ?? e.price ?? 0.0),
-    );
-    importController.text = total.toString();
-    discountController.text = '0';
-    totalController.text = total.toString();
-    accountController.text = '0';
-    restController.text = '0';
-  }
-
-  Future<void> _getSellers() async {
-    state = state.copyWith(isLoading: true);
-    final result = await ref.read(sellerRepositoryProvider).getSellers();
-    result.fold(
-      (failure) =>
-          state = state.copyWith(
-            errorMessage: failure.message,
-            isLoading: false,
-            snackbarConfig: SnackbarConfigModel(
-              title: 'Error',
-              type: SnackbarEnum.error,
-            ),
-          ),
-      (sellers) => state = state.copyWith(sellers: sellers, isLoading: false),
+      '${m.brand} ${m.model}'.trim(),
     );
   }
 
-  void updateSelectedSeller(SellerModel? seller) {
-    state = state.copyWith(selectedSeller: seller);
+  void addResin(ResinModel r) => _addLine(
+    SalesDetailsModel(
+      patient: state.patient?.name,
+      idOftalmico: r.id,
+      description: r.description,
+      design: r.design,
+      line: r.line,
+      material: r.material,
+      technology: r.technology,
+      text: r.text,
+      quantity: '1',
+      price: r.price,
+    ),
+    (r.description ?? '').isNotEmpty ? r.description! : (r.text ?? '').isNotEmpty ? r.text! : 'Resina',
+  );
+
+  /// Agregar o quitar un producto resetea descuento y cuenta (igual que Flutter/Angular).
+  void _addLine(SalesDetailsModel item, String label) => state = state.copyWith(
+    cart: [...state.cart, CartLine(localId: _nextLocalId++, item: item, label: label)],
+    discount: 0,
+    account: 0,
+  );
+
+  void removeLine(int localId) => state = state.copyWith(
+    cart: state.cart.where((l) => l.localId != localId).toList(),
+    discount: 0,
+    account: 0,
+  );
+
+  /// Quita la última unidad agregada de ese armazón / resina.
+  void decrementMount(MountModel m) {
+    final line = state.cart.lastWhere((l) => l.item.idMount == m.id);
+    removeLine(line.localId);
   }
 
-  void updateSelectedBranch(BranchEnum? branch) {
-    state = state.copyWith(selectedBranch: branch);
+  void decrementResin(ResinModel r) {
+    final line = state.cart.lastWhere((l) => !l.isMount && l.item.idOftalmico == r.id);
+    removeLine(line.localId);
   }
 
-  Future<void> _generatePdf(
-    SalesModel sale,
-    List<SalesDetailsModel> details,
-  ) async {
-    await ReceiptPdfService.generateAndDownloadReceipt(
-      sale: sale,
-      details: details,
+  // ─── Paso 3: cobro ─────────────────────────────────────────
+
+  void updatePrice(int localId, double price) => state = state.copyWith(
+    cart: [for (final l in state.cart) l.localId == localId ? l.withPrice(price < 0 ? 0 : price) : l],
+  );
+
+  void setSeller(SellerModel? s) => state = state.copyWith(seller: s);
+  void setBranch(String branch) => state = state.copyWith(branch: branch);
+  void setDate(DateTime date) => state = state.copyWith(date: date);
+  void setDiscount(double amount, String reason) =>
+      state = state.copyWith(discount: amount < 0 ? 0 : amount, discountReason: reason);
+  void setAccount(double amount) => state = state.copyWith(account: amount < 0 ? 0 : amount);
+  void setPaymentMethod(String method) => state = state.copyWith(paymentMethod: method);
+
+  /// Crea la venta en una sola transacción (`create_sale`). Devuelve el error o la venta.
+  Future<({String? error, SellSnapshot? snapshot})> confirmSale() async {
+    final s = state;
+    String? fail(String m) => m;
+    if (s.patient == null) return (error: fail('Selecciona un paciente antes de crear la venta.'), snapshot: null);
+    if (s.seller == null) return (error: fail('Selecciona un vendedor antes de crear la venta.'), snapshot: null);
+    if (s.branch.trim().isEmpty) return (error: fail('Selecciona una sucursal antes de crear la venta.'), snapshot: null);
+    if (s.cart.isEmpty) return (error: fail('Agrega al menos un producto antes de crear la venta.'), snapshot: null);
+    if (!discountAuthorized) return (error: fail('El descuento necesita la autorización de un supervisor.'), snapshot: null);
+    if (s.account > 0 && s.paymentMethod == null) {
+      return (error: fail('Selecciona un método de pago para el monto a cuenta.'), snapshot: null);
+    }
+    if (s.account > s.totalWithDiscount) {
+      return (error: fail('El monto a cuenta no puede ser mayor al total con descuento.'), snapshot: null);
+    }
+
+    state = state.copyWith(saving: true);
+    final d = s.date;
+    final draft = SalesModel(
+      id: null,
+      branch: s.branch,
+      date: null,
+      patient: s.patient!.name,
+      patientId: s.patient!.id,
+      authorName: s.seller!.name,
+      total: s.total,
+      discount: s.discount,
+      totalWithDiscount: s.totalWithDiscount,
+      account: s.account,
+      rest: s.rest,
+      folioSale: null,
+      updatedDate: '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}',
+    );
+    final items = [for (final l in s.cart) l.item];
+    final result = await ref
+        .read(saleRepositoryProvider)
+        .createSale(
+          sale: draft,
+          items: items,
+          discountReason: s.discount > 0 && s.discountReason.trim().isNotEmpty ? s.discountReason.trim() : null,
+          paymentMethod: s.account > 0 ? s.paymentMethod ?? 'otro' : null,
+        );
+    return result.fold(
+      (f) {
+        state = state.copyWith(saving: false);
+        return (error: f.message, snapshot: null);
+      },
+      (sale) {
+        state = _initial();
+        return (error: null, snapshot: (sale: sale, items: items));
+      },
     );
   }
 }

@@ -10,3 +10,4 @@ export 'payment_model.dart';
 export 'daily_payment_model.dart';
 export 'expense_model.dart';
 export 'expense_category_model.dart';
+export 'dashboard_summary_model.dart';

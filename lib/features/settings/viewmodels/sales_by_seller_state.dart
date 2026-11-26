@@ -1,63 +1,62 @@
-import 'package:oftal_web/shared/models/sales_model.dart';
-import 'package:oftal_web/shared/models/snackbar_config_model.dart';
+import 'package:oftal_web/core/data/datasources/remote/sales_by_seller_remote_datasource.dart';
 
 class SalesBySellerState {
-  final bool isLoading;
-  final List<SalesModel> sales;
-  final DateTime selectedMonth;
-  final String errorMessage;
-  final SnackbarConfigModel? snackbarConfig;
-  // null = all sellers selected (default); non-null = explicit selection
-  final Set<String>? selectedSellers;
-
   const SalesBySellerState({
-    this.isLoading = false,
-    this.sales = const [],
-    required this.selectedMonth,
-    this.errorMessage = '',
-    this.snackbarConfig,
-    this.selectedSellers,
+    required this.month,
+    this.branch,
+    this.sellers = const [],
+    this.loading = false,
+    this.loaded = false,
+    this.error,
   });
 
-  /// All unique seller names present in [sales], sorted (normalized to title case).
-  List<String> get availableSellers {
-    return sales
-        .map((s) => s.authorName?.trim().isNotEmpty == true
-            ? _toTitleCase(s.authorName!.trim())
-            : 'Sin vendedor')
-        .toSet()
-        .toList()
-      ..sort();
-  }
+  /// Primer día del mes elegido.
+  final DateTime month;
+  final String? branch;
+  final List<SellerAggregate> sellers;
+  final bool loading;
+  final bool loaded;
+  final String? error;
 
-  static String _toTitleCase(String name) {
-    return name.split(' ').map((w) {
-      if (w.isEmpty) return w;
-      return w[0].toUpperCase() + w.substring(1).toLowerCase();
-    }).join(' ');
-  }
-
-  /// Whether [seller] is currently active in the filter.
-  bool isSellerActive(String seller) =>
-      selectedSellers == null || selectedSellers!.contains(seller);
+  double get total => sellers.fold(0, (s, e) => s + e.total);
+  double get rest => sellers.fold(0, (s, e) => s + e.rest);
 
   SalesBySellerState copyWith({
-    bool? isLoading,
-    List<SalesModel>? sales,
-    DateTime? selectedMonth,
-    String? errorMessage,
-    SnackbarConfigModel? snackbarConfig,
-    Set<String>? selectedSellers,
-    bool clearSelectedSellers = false,
-  }) {
-    return SalesBySellerState(
-      isLoading: isLoading ?? this.isLoading,
-      sales: sales ?? this.sales,
-      selectedMonth: selectedMonth ?? this.selectedMonth,
-      errorMessage: errorMessage ?? this.errorMessage,
-      snackbarConfig: snackbarConfig ?? this.snackbarConfig,
-      selectedSellers:
-          clearSelectedSellers ? null : (selectedSellers ?? this.selectedSellers),
-    );
-  }
+    DateTime? month,
+    String? branch,
+    bool clearBranch = false,
+    List<SellerAggregate>? sellers,
+    bool? loading,
+    bool? loaded,
+    String? error,
+    bool clearError = false,
+  }) => SalesBySellerState(
+    month: month ?? this.month,
+    branch: clearBranch ? null : branch ?? this.branch,
+    sellers: sellers ?? this.sellers,
+    loading: loading ?? this.loading,
+    loaded: loaded ?? this.loaded,
+    error: clearError ? null : error ?? this.error,
+  );
+}
+
+class SellerSalesState {
+  const SellerSalesState({this.detail, this.page = 1, this.pageSize = 25, this.loading = false, this.loaded = false, this.error});
+
+  final SellerDetail? detail;
+  final int page;
+  final int pageSize;
+  final bool loading;
+  final bool loaded;
+  final String? error;
+
+  SellerSalesState copyWith({SellerDetail? detail, int? page, int? pageSize, bool? loading, bool? loaded, String? error, bool clearError = false}) =>
+      SellerSalesState(
+        detail: detail ?? this.detail,
+        page: page ?? this.page,
+        pageSize: pageSize ?? this.pageSize,
+        loading: loading ?? this.loading,
+        loaded: loaded ?? this.loaded,
+        error: clearError ? null : error ?? this.error,
+      );
 }

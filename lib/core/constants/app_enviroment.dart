@@ -1,24 +1,15 @@
-import 'package:flutter/foundation.dart';
-
 class AppEnviroment {
-  static Future<void> initEnvironment() async {
-    debugPrint('✅ Environment initialized');
-  }
+  static const missingConfigMessage =
+      'Faltan SUPABASE_URL / SUPABASE_ANON_KEY.\n\n'
+      'Corre la app con:\n'
+      'fvm flutter run -d web-server --no-web-resources-cdn '
+      '--dart-define-from-file=env/dev.json\n\n'
+      '(en VS Code: config "oftal dev").';
+
+  /// Sin respaldo a propósito: nunca se conecta a una base que no se eligió.
+  static bool get isConfigured => url.isNotEmpty && publishableKey.isNotEmpty;
 
   // Get from build-time environment variables (MOST SECURE)
-  static String get url {
-    const url = String.fromEnvironment('SUPABASE_URL');
-    debugPrint(
-      '🔍 URL from build env: ${url.isNotEmpty ? "FOUND" : "NOT FOUND"}',
-    );
-    return url.isNotEmpty ? url : 'No url';
-  }
-
-  static String get publishableKey {
-    const key = String.fromEnvironment('SUPABASE_ANON_KEY');
-    debugPrint(
-      '🔍 ANONKEY from build env: ${key.isNotEmpty ? "FOUND" : "NOT FOUND"}',
-    );
-    return key.isNotEmpty ? key : 'No anon key';
-  }
+  static const url = String.fromEnvironment('SUPABASE_URL');
+  static const publishableKey = String.fromEnvironment('SUPABASE_ANON_KEY');
 }
