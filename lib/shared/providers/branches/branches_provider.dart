@@ -1,3 +1,4 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:oftal_web/core/data/datasources/remote/branches_remote_datasource.dart';
 import 'package:oftal_web/core/data/providers/infrastructure_providers.dart';
 import 'package:oftal_web/shared/providers/auth_general/auth_provider.dart';
@@ -12,7 +13,7 @@ part 'branches_provider.g.dart';
 class Branches extends _$Branches {
   @override
   Future<List<Branch>> build() async {
-    final userId = ref.watch(authProvider).profile?.id;
+    final userId = ref.watch(authProvider.select((s) => s.profile?.id));
     if (userId == null) return const [];
     return ref.read(branchesRemoteDataSourceProvider).list();
   }

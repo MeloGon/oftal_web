@@ -172,7 +172,7 @@ class _Header extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final c = context.colors;
-    final canRestore = hasRole(ref.watch(authProvider).profile?.role, 'admin');
+    final canRestore = hasRole(ref.watch(authProvider.select((s) => s.profile?.role)), 'admin');
     final info = Row(
       mainAxisSize: MainAxisSize.min,
       spacing: 12,

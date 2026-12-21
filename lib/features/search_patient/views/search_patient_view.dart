@@ -58,7 +58,7 @@ class _SearchPatientViewState extends ConsumerState<SearchPatientView> {
 
     final st = searchPatientState;
     final c = context.colors;
-    final canSeeArchived = hasRole(ref.watch(authProvider).profile?.role, 'admin');
+    final canSeeArchived = hasRole(ref.watch(authProvider.select((s) => s.profile?.role)), 'admin');
     final padding = MediaQuery.sizeOf(context).width >= 768 ? 24.0 : 16.0;
 
     Future<void> addPatient() async {

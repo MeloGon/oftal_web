@@ -29,7 +29,7 @@ class UsersManagementView extends ConsumerWidget {
     final st = ref.watch(usersManagementProvider);
     final n = ref.read(usersManagementProvider.notifier);
     final c = context.colors;
-    final selfId = ref.watch(authProvider).profile?.id;
+    final selfId = ref.watch(authProvider.select((s) => s.profile?.id));
 
     Future<void> toggleActive(ManagedUser u) async {
       if (u.active) {

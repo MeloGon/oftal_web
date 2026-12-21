@@ -46,7 +46,7 @@ class _PaymentsReportViewState extends ConsumerState<PaymentsReportView> {
     final st = ref.watch(paymentsReportProvider);
     final n = ref.read(paymentsReportProvider.notifier);
     final c = context.colors;
-    final profile = ref.watch(authProvider).profile;
+    final profile = ref.watch(authProvider.select((s) => s.profile));
     final isAdmin = hasRole(profile?.role, 'admin');
     final padding = MediaQuery.sizeOf(context).width >= 768 ? 24.0 : 16.0;
     final wide = MediaQuery.sizeOf(context).width >= 900;
