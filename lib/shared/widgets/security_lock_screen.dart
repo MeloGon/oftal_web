@@ -6,6 +6,7 @@ import 'package:oftal_web/shared/services/authorization_service.dart';
 import 'package:oftal_web/shared/ui/ui.dart';
 import 'package:oftal_web/shared/utils/supabase_error_message.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 /// Pantalla / tarjeta de desbloqueo con la contraseña de la cuenta actual.
 /// - Muestra el correo solo como texto (sin campo de email ni autofill) para evitar
@@ -40,6 +41,12 @@ class _SecurityLockScreenState extends ConsumerState<SecurityLockScreen> {
     super.dispose();
   }
 
+  String _resolveSessionEmail(String? profileEmail) {
+    final fromProfile = profileEmail?.trim() ?? '';
+    if (fromProfile.isNotEmpty) return fromProfile;
+    return Supabase.instance.client.auth.currentUser?.email?.trim() ?? '';
+  }
+
   Future<void> _submit() async {
     final pwd = _password.text;
     if (pwd.isEmpty) {
@@ -47,7 +54,7 @@ class _SecurityLockScreenState extends ConsumerState<SecurityLockScreen> {
       return;
     }
 
-    final email = ref.read(authProvider).profile?.email?.trim() ?? '';
+    final email = _resolveSessionEmail(ref.read(authProvider).profile?.email);
     if (email.isEmpty) {
       setState(() => _error = 'No se encontró el correo de tu sesión actual.');
       return;
@@ -86,7 +93,8 @@ class _SecurityLockScreenState extends ConsumerState<SecurityLockScreen> {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    final email = ref.watch(authProvider.select((s) => s.profile?.email));
+    final profileEmail = ref.watch(authProvider.select((s) => s.profile?.email));
+    final email = _resolveSessionEmail(profileEmail);
 
     final card = Container(
       padding: const EdgeInsets.all(24),
@@ -132,7 +140,7 @@ class _SecurityLockScreenState extends ConsumerState<SecurityLockScreen> {
                   ),
                 ],
               ),
-              if (email != null && email.isNotEmpty)
+              if (email.isNotEmpty)
                 AppBadge(email, tone: BadgeTone.neutral),
             ],
           ),

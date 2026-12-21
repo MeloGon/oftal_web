@@ -17,12 +17,7 @@ class AuthLayout extends StatelessWidget {
     final wide = MediaQuery.sizeOf(context).width >= 1024;
     final form = ColoredBox(
       color: c.card,
-      child: Center(
-        child: SingleChildScrollView(
-          padding: EdgeInsets.all(wide ? AppSpace.s12 : AppSpace.s6),
-          child: child,
-        ),
-      ),
+      child: child,
     );
 
     return Scaffold(
