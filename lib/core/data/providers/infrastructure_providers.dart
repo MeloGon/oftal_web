@@ -12,6 +12,7 @@ import 'package:oftal_web/core/data/datasources/remote/sales_by_seller_remote_da
 import 'package:oftal_web/core/data/datasources/remote/settings_remote_datasource.dart';
 import 'package:oftal_web/core/data/datasources/remote/users_remote_datasource.dart';
 import 'package:oftal_web/core/data/datasources/remote/branches_remote_datasource.dart';
+import 'package:oftal_web/core/data/datasources/remote/module_permissions_remote_datasource.dart';
 import 'package:oftal_web/core/data/datasources/remote/expense_remote_datasource.dart';
 import 'package:oftal_web/core/data/repositories/dashboard_repository_impl.dart';
 import 'package:oftal_web/core/domain/repositories/dashboard_repository.dart';
@@ -169,4 +170,9 @@ final usersRemoteDataSourceProvider = Provider<UsersRemoteDataSource>((ref) {
 
 final branchesRemoteDataSourceProvider = Provider<BranchesRemoteDataSource>((ref) {
   return BranchesRemoteDataSource(ref.read(supabaseClientProvider));
+});
+
+final modulePermissionsRemoteDataSourceProvider =
+    Provider<ModulePermissionsRemoteDataSource>((ref) {
+  return ModulePermissionsRemoteDataSource(ref.read(supabaseClientProvider));
 });

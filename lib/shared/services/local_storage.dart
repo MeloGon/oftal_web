@@ -10,10 +10,6 @@ class LocalStorage {
     prefs = await SharedPreferences.getInstance();
   }
 
-  static Future<void> saveToken(String token) async {
-    await prefs.setString('token', token);
-  }
-
   static Future<void> saveProfile(ProfileModel profile) async {
     await prefs.setString('profile', jsonEncode(profile.toJson()));
   }
@@ -21,15 +17,13 @@ class LocalStorage {
   static Future<ProfileModel> getProfile() async {
     final profile = prefs.getString('profile');
     return profile != null
-        ? ProfileModel.fromJson(jsonDecode(profile))
-        : ProfileModel();
-  }
-
-  static Future<void> removeToken() async {
-    await prefs.remove('token');
+        ? ProfileModel.fromJson(jsonDecode(profile) as Map<String, Object?>)
+        : const ProfileModel();
   }
 
   static Future<void> removeProfile() async {
     await prefs.remove('profile');
+    // Limpia la clave heredada `token` si existía en navegadores de versiones previas.
+    await prefs.remove('token');
   }
 }

@@ -1,80 +1,177 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:oftal_web/features/expenses/viewmodels/expenses_provider.dart';
+import 'package:oftal_web/features/sales_history/viewmodels/sales_history_provider.dart';
+import 'package:oftal_web/features/sell/viewmodels/sell_provider.dart';
+import 'package:oftal_web/features/settings/viewmodels/sales_by_seller_provider.dart';
 import 'package:oftal_web/shared/models/profile_model.dart';
 import 'package:oftal_web/shared/providers/auth_general/auth_state.dart';
+import 'package:oftal_web/shared/providers/branches/branches_provider.dart';
+import 'package:oftal_web/shared/providers/module_permissions/module_permissions_provider.dart';
+import 'package:oftal_web/shared/providers/security_lock/security_lock_provider.dart';
+import 'package:oftal_web/shared/providers/sellers/managed_sellers_provider.dart';
 import 'package:oftal_web/shared/services/local_storage.dart';
-import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' as supabase;
 
-part 'auth_provider.g.dart';
+final authProvider = NotifierProvider<Auth, AuthState>(Auth.new);
 
-@riverpod
-class Auth extends _$Auth {
+class Auth extends Notifier<AuthState> {
+  StreamSubscription<supabase.AuthState>? _authSub;
+
   @override
   AuthState build() {
-    Future.microtask(() {
-      _isAuthenticated();
+    _authSub?.cancel();
+    _authSub = supabase.Supabase.instance.client.auth.onAuthStateChange.listen(
+      _onAuthStateChanged,
+    );
+    ref.onDispose(() {
+      _authSub?.cancel();
+      _authSub = null;
     });
-    return AuthState();
+
+    Future.microtask(_restoreSession);
+    return const AuthState();
   }
 
-  Future<void> _getUserData() async {
+  void _onAuthStateChanged(supabase.AuthState event) {
+    switch (event.event) {
+      case supabase.AuthChangeEvent.signedOut:
+        _handleSignedOut();
+      case supabase.AuthChangeEvent.tokenRefreshed:
+        final token = event.session?.accessToken;
+        if (token != null && token != state.token) {
+          state = state.copyWith(token: token);
+        }
+      case supabase.AuthChangeEvent.signedIn:
+        final userId = event.session?.user.id;
+        if (userId != null && state.profile?.id != userId) {
+          Future.microtask(() async {
+            await _fetchUserProfile(userId);
+            state = state.copyWith(
+              token: event.session?.accessToken,
+              status: AuthStatus.authenticated,
+            );
+          });
+        }
+      default:
+        break;
+    }
+  }
+
+  Future<ProfileModel?> _fetchUserProfile(String userId) async {
     try {
       final response = await supabase.Supabase.instance.client
           .from('perfiles')
           .select()
-          .eq('id', state.authResponse?.user?.id ?? '');
-      debugPrint('datos del usuario ${response.first}');
-      LocalStorage.saveProfile(ProfileModel.fromJson(response.first));
-      state = state.copyWith(profile: ProfileModel.fromJson(response.first));
+          .eq('id', userId);
+      if (response.isEmpty) return null;
+      final profile = ProfileModel.fromJson(
+        Map<String, Object?>.from(response.first),
+      );
+      await LocalStorage.saveProfile(profile);
+      state = state.copyWith(profile: profile);
+      return profile;
     } catch (e) {
       debugPrint('error al obtener datos del usuario $e');
-      state = state.copyWith(profile: null);
+      return null;
     }
   }
 
   Future<void> login(String email, String password) async {
-    try {
-      final loginResponse = await supabase.Supabase.instance.client.auth
-          .signInWithPassword(
-            email: email,
-            password: password,
-          );
+    final loginResponse = await supabase.Supabase.instance.client.auth
+        .signInWithPassword(
+          email: email,
+          password: password,
+        );
 
-      state = state.copyWith(
-        token: loginResponse.session?.accessToken,
-        authResponse: loginResponse,
-      );
-      LocalStorage.saveToken(loginResponse.session?.accessToken ?? '');
-      final userData = await LocalStorage.getProfile();
-      if (userData.id == null) {
-        _getUserData();
-      }
-      state = state.copyWith(profile: userData);
-      debugPrint('almacenando token ${state.token}');
-      _isAuthenticated();
-    } catch (e) {
-      rethrow; // Re-lanza la excepción original sin envolverla
+    final newUserId = loginResponse.user?.id;
+    if (state.profile?.id != null && state.profile?.id != newUserId) {
+      _resetSessionScopedProviders();
     }
+
+    state = state.copyWith(
+      token: loginResponse.session?.accessToken,
+      authResponse: loginResponse,
+    );
+
+    if (newUserId != null && newUserId.isNotEmpty) {
+      await _fetchUserProfile(newUserId);
+    }
+
+    state = state.copyWith(status: AuthStatus.authenticated);
   }
 
-  Future<bool> _isAuthenticated() async {
-    final token = LocalStorage.prefs.getString('token');
+  Future<bool> _restoreSession() async {
+    final session = supabase.Supabase.instance.client.auth.currentSession;
 
-    if (token == null) {
-      state = state.copyWith(status: AuthStatus.notAuthenticated);
+    if (session == null || session.isExpired) {
+      await LocalStorage.removeProfile();
+      state = state.copyWith(
+        status: AuthStatus.notAuthenticated,
+        token: null,
+        profile: null,
+      );
       return false;
     }
-    final userData = await LocalStorage.getProfile();
-    state = state.copyWith(profile: ProfileModel.fromJson(userData.toJson()));
-    await Future.delayed(const Duration(seconds: 1));
+
+    final cached = await LocalStorage.getProfile();
+    if (cached.id == session.user.id) {
+      state = state.copyWith(
+        token: session.accessToken,
+        profile: cached,
+      );
+    } else {
+      state = state.copyWith(token: session.accessToken);
+    }
+
+    await _fetchUserProfile(session.user.id);
     state = state.copyWith(status: AuthStatus.authenticated);
     return true;
   }
 
+  /// Actualiza en memoria y caché local las banderas de bloqueo de seguridad del perfil.
+  Future<void> updateSecurityLocks({
+    required bool protectSettings,
+    required bool protectDashboard,
+  }) async {
+    final current = state.profile;
+    if (current == null) return;
+    final updated = current.copyWith(
+      protectSettings: protectSettings,
+      protectDashboard: protectDashboard,
+    );
+    state = state.copyWith(profile: updated);
+    await LocalStorage.saveProfile(updated);
+  }
+
+  /// Limpia todos los providers `keepAlive` de negocio y de sesión para evitar fugas de estado
+  /// entre usuarios distintos en equipos compartidos de mostrador.
+  void _resetSessionScopedProviders() {
+    ref.read(securityLockProvider.notifier).lock();
+    ref.invalidate(salesHistoryProvider);
+    ref.invalidate(expensesProvider);
+    ref.invalidate(sellProvider);
+    ref.invalidate(salesBySellerProvider);
+    ref.invalidate(branchesProvider);
+    ref.invalidate(currentModuleOverridesProvider);
+    ref.invalidate(organizationsListProvider);
+    ref.invalidate(allModuleOverridesProvider);
+    ref.invalidate(managedSellersProvider);
+    ref.invalidate(activeSellersProvider);
+  }
+
+  void _handleSignedOut() {
+    _resetSessionScopedProviders();
+    state = const AuthState(status: AuthStatus.notAuthenticated);
+    Future.microtask(LocalStorage.removeProfile);
+  }
+
   Future<void> logout() async {
+    _resetSessionScopedProviders();
     await supabase.Supabase.instance.client.auth.signOut();
-    state = state.copyWith(status: AuthStatus.notAuthenticated);
-    LocalStorage.removeToken();
-    LocalStorage.removeProfile();
+    state = const AuthState(status: AuthStatus.notAuthenticated);
+    await LocalStorage.removeProfile();
   }
 }
