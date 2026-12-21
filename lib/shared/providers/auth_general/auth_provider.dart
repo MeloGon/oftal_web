@@ -8,10 +8,7 @@ import 'package:oftal_web/features/sell/viewmodels/sell_provider.dart';
 import 'package:oftal_web/features/settings/viewmodels/sales_by_seller_provider.dart';
 import 'package:oftal_web/shared/models/profile_model.dart';
 import 'package:oftal_web/shared/providers/auth_general/auth_state.dart';
-import 'package:oftal_web/shared/providers/branches/branches_provider.dart';
-import 'package:oftal_web/shared/providers/module_permissions/module_permissions_provider.dart';
 import 'package:oftal_web/shared/providers/security_lock/security_lock_provider.dart';
-import 'package:oftal_web/shared/providers/sellers/managed_sellers_provider.dart';
 import 'package:oftal_web/shared/services/local_storage.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' as supabase;
 
@@ -108,11 +105,7 @@ class Auth extends Notifier<AuthState> {
 
     if (session == null || session.isExpired) {
       await LocalStorage.removeProfile();
-      state = state.copyWith(
-        status: AuthStatus.notAuthenticated,
-        token: null,
-        profile: null,
-      );
+      state = const AuthState(status: AuthStatus.notAuthenticated);
       return false;
     }
 
@@ -146,32 +139,45 @@ class Auth extends Notifier<AuthState> {
     await LocalStorage.saveProfile(updated);
   }
 
-  /// Limpia todos los providers `keepAlive` de negocio y de sesión para evitar fugas de estado
-  /// entre usuarios distintos en equipos compartidos de mostrador.
+  /// Limpia los providers `keepAlive` de negocio que no observan `authProvider` para evitar
+  /// fugas de estado entre usuarios distintos en equipos compartidos de mostrador.
+  /// (Los providers que usan `ref.watch(authProvider.select(...))` se recalculan solos.)
   void _resetSessionScopedProviders() {
     ref.read(securityLockProvider.notifier).lock();
     ref.invalidate(salesHistoryProvider);
     ref.invalidate(expensesProvider);
     ref.invalidate(sellProvider);
     ref.invalidate(salesBySellerProvider);
-    ref.invalidate(branchesProvider);
-    ref.invalidate(currentModuleOverridesProvider);
-    ref.invalidate(organizationsListProvider);
-    ref.invalidate(allModuleOverridesProvider);
-    ref.invalidate(managedSellersProvider);
-    ref.invalidate(activeSellersProvider);
   }
 
   void _handleSignedOut() {
-    _resetSessionScopedProviders();
+    if (state.status == AuthStatus.notAuthenticated && state.profile == null) {
+      return;
+    }
     state = const AuthState(status: AuthStatus.notAuthenticated);
+    _resetSessionScopedProviders();
     Future.microtask(LocalStorage.removeProfile);
   }
 
   Future<void> logout() async {
-    _resetSessionScopedProviders();
-    await supabase.Supabase.instance.client.auth.signOut();
+    // 1. Cambia el estado de inmediato para que GoRouter redirija a `/auth/login`
+    //    y ningún provider invalidado vuelva a pedir datos con la sesión saliente.
     state = const AuthState(status: AuthStatus.notAuthenticated);
-    await LocalStorage.removeProfile();
+    _resetSessionScopedProviders();
+
+    // 2. Cierra la sesión en Supabase con respaldo local: incluso si falla la petición
+    //    remota (red/403/sesión expirada), se limpia la sesión del navegador.
+    try {
+      await supabase.Supabase.instance.client.auth.signOut();
+    } catch (e) {
+      debugPrint('signOut remoto falló ($e); limpiando sesión local');
+      try {
+        await supabase.Supabase.instance.client.auth.signOut(
+          scope: supabase.SignOutScope.local,
+        );
+      } catch (_) {}
+    } finally {
+      await LocalStorage.removeProfile();
+    }
   }
 }

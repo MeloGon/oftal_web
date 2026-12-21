@@ -138,10 +138,11 @@ class _DashboardLayoutState extends ConsumerState<DashboardLayout> {
                             ? () => context.go(RouterName.settings)
                             : null,
                         onToggleMenu: toggleMenu,
-                        onLogout: () {
-                          ref.read(securityLockProvider.notifier).lock();
-                          ref.read(authProvider.notifier).logout();
-                          context.go(RouterName.login);
+                        onLogout: () async {
+                          await ref.read(authProvider.notifier).logout();
+                          if (context.mounted) {
+                            context.go(RouterName.login);
+                          }
                         },
                       ),
                       Expanded(child: widget.child),

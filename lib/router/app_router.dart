@@ -55,20 +55,18 @@ final appRouterProvider = Provider<GoRouter>((ref) {
     redirect: (context, state) {
       final auth = ref.read(authProvider);
       final status = auth.status;
-      final loc = state.matchedLocation;
+      final loc = state.uri.path;
 
       final inAuth = loc.startsWith('/auth');
-      final inDashboard = loc.startsWith('/dashboard');
 
       // 1) Mientras verifica, permanece en splash.
       if (status == AuthStatus.checking) {
         return loc == RouterName.splash ? null : RouterName.splash;
       }
 
-      // 2) No autenticado: permite /auth/*; bloquea /dashboard/* y /.
+      // 2) No autenticado: permite /auth/*; bloquea cualquier otra ruta.
       if (status == AuthStatus.notAuthenticated) {
-        if (inDashboard || loc == RouterName.splash) return RouterName.login;
-        return null;
+        return inAuth ? null : RouterName.login;
       }
 
       // 3) Autenticado: aplica permisos dinámicos por rol y empresa (`rol_modulo_permisos`).

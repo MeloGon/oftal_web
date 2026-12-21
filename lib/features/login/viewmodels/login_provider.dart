@@ -29,7 +29,7 @@ class Login extends _$Login {
     state = state.copyWith(isLoading: true);
     try {
       await ref
-          .watch(authProvider.notifier)
+          .read(authProvider.notifier)
           .login(emailController.text, passwordController.text);
       state = state.copyWith(
         isLoading: false,
