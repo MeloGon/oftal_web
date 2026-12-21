@@ -4,7 +4,7 @@ import 'package:oftal_web/core/theme/theme.dart';
 import 'package:oftal_web/features/sell/viewmodels/sell_provider.dart';
 import 'package:oftal_web/features/sell/viewmodels/sell_state.dart';
 import 'package:oftal_web/shared/extensions/extensions.dart';
-import 'package:oftal_web/shared/services/receipt_pdf_service.dart';
+import 'package:oftal_web/shared/services/receipt_pdf_service.dart' deferred as receipt_pdf;
 import 'package:oftal_web/shared/ui/ui.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
@@ -150,7 +150,11 @@ class _SaleCreatedState extends State<_SaleCreated> {
 
   Future<void> _print() async {
     setState(() => _printing = true);
-    await ReceiptPdfService.generateAndDownloadReceipt(sale: widget.snapshot.sale, details: widget.snapshot.items);
+    await receipt_pdf.loadLibrary();
+    await receipt_pdf.ReceiptPdfService.generateAndDownloadReceipt(
+      sale: widget.snapshot.sale,
+      details: widget.snapshot.items,
+    );
     if (mounted) setState(() => _printing = false);
   }
 

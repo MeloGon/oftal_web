@@ -7,6 +7,7 @@ import 'package:oftal_web/features/sales_history/views/dialogs/sale_status.dart'
 import 'package:oftal_web/shared/extensions/extensions.dart';
 import 'package:oftal_web/shared/models/shared_models.dart';
 import 'package:oftal_web/shared/ui/ui.dart';
+import 'package:oftal_web/shared/utils/sale_item_display.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
 /// Detalle de una venta: productos, pagos y saldo. "Registrar pago" abre el abono.
@@ -54,7 +55,7 @@ class _SaleDetailsState extends ConsumerState<_SaleDetails> {
     final small = AppText.bodySm.copyWith(color: c.foreground);
     final head = AppText.caption.copyWith(color: c.mutedForeground);
 
-    Widget miniTable(List<String> headers, List<bool> right, List<List<String>> rows, {List<String>? footer}) =>
+    Widget miniTable(List<String> headers, List<bool> right, List<List<Widget>> rows, {List<String>? footer}) =>
         Container(
           clipBehavior: Clip.antiAlias,
           decoration: BoxDecoration(
@@ -91,7 +92,7 @@ class _SaleDetailsState extends ConsumerState<_SaleDetails> {
                     for (var i = 0; i < row.length; i++)
                       Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-                        child: Text(row[i], textAlign: right[i] ? TextAlign.right : TextAlign.left, style: small),
+                        child: row[i],
                       ),
                   ],
                 ),
@@ -118,22 +119,21 @@ class _SaleDetailsState extends ConsumerState<_SaleDetails> {
     if (_items == null) {
       body = const Column(spacing: 12, children: [Skeleton(height: 16), Skeleton(height: 80), Skeleton(height: 60)]);
     } else {
-      final lines = [
-        for (final it in _items!)
+      final displayLines = _items!.expand(getSaleItemDisplayLines).toList();
+      final lines = <List<Widget>>[
+        for (final line in displayLines)
           [
-            (it.description ?? '').isNotEmpty
-                ? it.description!
-                : (it.mount ?? '').isNotEmpty
-                ? it.mount!
-                : [it.mountBrand, it.mountModel].whereType<String>().join(' ').trim().isNotEmpty
-                ? [it.mountBrand, it.mountModel].whereType<String>().join(' ').trim()
-                : 'Producto',
-            (it.quantity ?? '').isNotEmpty
-                ? it.quantity!
-                : (it.mountQuantity ?? '').isNotEmpty
-                ? it.mountQuantity!
-                : '1',
-            ((it.price ?? 0) > 0 ? it.price! : it.mountPrice ?? 0).toCurrency(),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 2,
+              children: [
+                Text(line.label, style: small.copyWith(fontWeight: FontWeight.w500)),
+                if (line.sublabel != null)
+                  Text(line.sublabel!, style: AppText.caption.copyWith(color: c.mutedForeground)),
+              ],
+            ),
+            Text(line.quantity, textAlign: TextAlign.right, style: small),
+            Text(line.price.toCurrency(), textAlign: TextAlign.right, style: small),
           ],
       ];
       body = Column(
@@ -196,12 +196,18 @@ class _SaleDetailsState extends ConsumerState<_SaleDetails> {
                   [
                     for (final p in _payments!)
                       [
-                        ddmmyyyy(p.fechaPago),
-                        (p.metodoPago ?? '').isEmpty
-                            ? '—'
-                            : p.metodoPago![0].toUpperCase() + p.metodoPago!.substring(1),
-                        (p.registradoPorNombre ?? '').isEmpty ? '—' : p.registradoPorNombre!,
-                        p.monto.toCurrency(),
+                        Text(ddmmyyyy(p.fechaPago), style: small),
+                        Text(
+                          (p.metodoPago ?? '').isEmpty
+                              ? '—'
+                              : p.metodoPago![0].toUpperCase() + p.metodoPago!.substring(1),
+                          style: small,
+                        ),
+                        Text(
+                          (p.registradoPorNombre ?? '').isEmpty ? '—' : p.registradoPorNombre!,
+                          style: small,
+                        ),
+                        Text(p.monto.toCurrency(), textAlign: TextAlign.right, style: small),
                       ],
                   ],
                 ),
