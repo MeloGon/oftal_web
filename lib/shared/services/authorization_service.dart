@@ -49,4 +49,28 @@ class AuthorizationService {
       await tempClient.dispose();
     }
   }
+
+  /// Verifica la contraseña de la cuenta actual usando un cliente Supabase efímero
+  /// (sin alterar la sesión activa). Usado para desbloquear Configuración / Modo Mostrador.
+  static Future<bool> verifyPassword({
+    required String email,
+    required String password,
+  }) async {
+    final tempClient = SupabaseClient(
+      AppEnviroment.url,
+      AppEnviroment.publishableKey,
+    );
+
+    try {
+      final response = await tempClient.auth.signInWithPassword(
+        email: email,
+        password: password,
+      );
+      return response.user != null;
+    } on AuthException {
+      return false;
+    } finally {
+      await tempClient.dispose();
+    }
+  }
 }

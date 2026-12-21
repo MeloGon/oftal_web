@@ -1,63 +1,116 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:oftal_web/shared/layouts/dashboard/dashboard_nav.dart';
-import 'package:oftal_web/features/settings/views/appearance/appearance_view.dart';
-import 'package:oftal_web/features/settings/views/branches/branches_view.dart';
-import 'package:oftal_web/features/search_patient/views/patient_detail_view.dart';
+import 'package:oftal_web/core/domain/module_permissions.dart';
 import 'package:oftal_web/features/dashboard/views/dashboard_view.dart';
 import 'package:oftal_web/features/expenses/views/expenses_view.dart';
 import 'package:oftal_web/features/sales_history/views/sales_history_view.dart';
+import 'package:oftal_web/features/search_patient/views/patient_detail_view.dart';
 import 'package:oftal_web/features/search_patient/views/search_patient_view.dart';
 import 'package:oftal_web/features/sell/views/sell_view.dart';
+import 'package:oftal_web/features/settings/views/appearance/appearance_view.dart';
 import 'package:oftal_web/features/settings/views/audit_logs/audit_logs_view.dart';
+import 'package:oftal_web/features/settings/views/branches/branches_view.dart';
 import 'package:oftal_web/features/settings/views/features/features_view.dart';
 import 'package:oftal_web/features/settings/views/mounts/mounts_view.dart';
+import 'package:oftal_web/features/settings/views/organizations/organization_detail_view.dart';
+import 'package:oftal_web/features/settings/views/organizations/organizations_view.dart';
 import 'package:oftal_web/features/settings/views/payments_report/payments_report_view.dart';
 import 'package:oftal_web/features/settings/views/resins/resins_view.dart';
+import 'package:oftal_web/features/settings/views/role_permissions/role_permissions_view.dart';
 import 'package:oftal_web/features/settings/views/sales_by_seller/sales_by_seller_view.dart';
+import 'package:oftal_web/features/settings/views/sellers/sellers_view.dart';
+import 'package:oftal_web/features/settings/views/settings_hub/settings_hub_view.dart';
 import 'package:oftal_web/features/settings/views/users_management/users_management_view.dart';
 import 'package:oftal_web/features/views.dart';
 import 'package:oftal_web/router/router_name.dart';
 import 'package:oftal_web/shared/layouts/auth/auth_layout.dart';
 import 'package:oftal_web/shared/layouts/dashboard/dashboard_layout.dart';
+import 'package:oftal_web/shared/layouts/dashboard/dashboard_nav.dart';
 import 'package:oftal_web/shared/layouts/splash/splash_layout.dart';
 import 'package:oftal_web/shared/providers/providers.dart';
+import 'package:oftal_web/shared/views/no_modules_enabled_view.dart';
 import 'package:oftal_web/shared/views/no_page_found_view.dart';
-import 'package:riverpod_annotation/riverpod_annotation.dart';
+import 'package:oftal_web/shared/widgets/module_lock_gate.dart';
 
-part 'app_router.g.dart';
+class _RouterRefreshNotifier extends ChangeNotifier {
+  void refresh() => notifyListeners();
+}
 
-@riverpod
-GoRouter appRouter(Ref ref) {
+/// Router principal de la app (Riverpod 3 manual, sin codegen).
+final appRouterProvider = Provider<GoRouter>((ref) {
+  final refreshNotifier = _RouterRefreshNotifier();
+  ref.onDispose(refreshNotifier.dispose);
+
+  ref.listen<AuthState>(authProvider, (_, _) => refreshNotifier.refresh());
+  ref.listen<AsyncValue<List<ModulePermissionOverride>>>(
+    currentModuleOverridesProvider,
+    (_, _) => refreshNotifier.refresh(),
+  );
+
   return GoRouter(
     initialLocation: RouterName.login,
     debugLogDiagnostics: false,
+    refreshListenable: refreshNotifier,
     redirect: (context, state) {
-      final status = ref.watch(authProvider).status;
+      final auth = ref.read(authProvider);
+      final status = auth.status;
       final loc = state.matchedLocation;
 
       final inAuth = loc.startsWith('/auth');
       final inDashboard = loc.startsWith('/dashboard');
 
-      // 1) Mientras verifica, no redirijas
-      if (status == AuthStatus.checking) return RouterName.splash;
+      // 1) Mientras verifica, permanece en splash.
+      if (status == AuthStatus.checking) {
+        return loc == RouterName.splash ? null : RouterName.splash;
+      }
 
-      // 2) Autenticado: permite /dashboard y subrutas; solo bloquea /auth/*
-      if (status == AuthStatus.authenticated) {
-        if (inAuth) return RouterName.dashboard;
-        // Guard por rol (= `roleGuard` de Angular): mismos permisos que el menú.
-        final role = ref.read(authProvider).profile?.role;
-        final item = dashboardNav
-            .expand((s) => s.items)
-            .where((i) => !i.exact && i.isActive(loc))
-            .firstOrNull;
-        if (item != null && role != null && !hasRole(role, item.minRole)) return RouterName.dashboard;
+      // 2) No autenticado: permite /auth/*; bloquea /dashboard/* y /.
+      if (status == AuthStatus.notAuthenticated) {
+        if (inDashboard || loc == RouterName.splash) return RouterName.login;
         return null;
       }
 
-      // 3) No autenticado: permite /auth/*; bloquea /dashboard/*
-      if (status == AuthStatus.notAuthenticated) {
-        return inDashboard ? RouterName.login : null;
+      // 3) Autenticado: aplica permisos dinámicos por rol y empresa (`rol_modulo_permisos`).
+      if (status == AuthStatus.authenticated) {
+        final role = auth.profile?.role;
+        final overrides =
+            ref.read(currentModuleOverridesProvider).value ??
+            const <ModulePermissionOverride>[];
+        final fallbackPath =
+            getFirstAllowedPath(role, overrides) ?? RouterName.noModules;
+
+        if (inAuth || loc == RouterName.splash) return fallbackPath;
+        if (role == null || role.isEmpty) return null;
+
+        // Pantalla de estado sin módulos habilitados: solo si de verdad no hay ninguno.
+        if (loc == RouterName.noModules) {
+          return fallbackPath == RouterName.noModules ? null : fallbackPath;
+        }
+
+        // Rutas exclusivas de megadmin (Empresas, Permisos por rol, Usuarios).
+        if (loc == RouterName.organizations ||
+            loc.startsWith('${RouterName.organizations}/') ||
+            loc == RouterName.rolePermissions ||
+            loc == RouterName.usersManagement) {
+          return hasRole(role, 'megadmin') ? null : fallbackPath;
+        }
+
+        // Hub Configuración (`/dashboard/settings`): accesible si tiene al menos 1 módulo del hub.
+        if (loc == RouterName.settings) {
+          return hasAnySettingsHubAccess(role, overrides) ? null : fallbackPath;
+        }
+
+        // Módulos configurables en `rol_modulo_permisos`.
+        final navItem = findNavItemForLocation(loc);
+        if (navItem != null) {
+          final allowed = navItem.moduleKey != null
+              ? hasModuleAccess(role, navItem.moduleKey!, overrides)
+              : hasRole(role, navItem.minRole);
+          if (!allowed) return fallbackPath;
+        }
+
+        return null;
       }
 
       return null;
@@ -66,7 +119,6 @@ GoRouter appRouter(Ref ref) {
       debugPrint('error: ${state.error}');
       return const NoPageFoundView();
     },
-
     routes: [
       ShellRoute(
         builder: (context, state, child) => const SplashLayout(),
@@ -96,6 +148,10 @@ GoRouter appRouter(Ref ref) {
                 path: RouterName.dashboard,
                 pageBuilder: (context, state) => _fadeRoute(const DashboardView()),
               ),
+              GoRoute(
+                path: RouterName.noModules,
+                pageBuilder: (context, state) => _fadeRoute(const NoModulesEnabledView()),
+              ),
             ],
           ),
           StatefulShellBranch(
@@ -118,37 +174,73 @@ GoRouter appRouter(Ref ref) {
             routes: [
               GoRoute(
                 path: RouterName.settings,
-                // Sin pantalla propia (igual que Angular): cada opción está en el menú.
-                redirect: (context, state) => state.uri.path == RouterName.settings ? RouterName.dashboard : null,
+                pageBuilder: (context, state) => _fadeRoute(
+                  const ModuleLockGate.settingsHub(child: SettingsHubView()),
+                ),
                 routes: [
                   GoRoute(
                     path: 'resins',
-                    pageBuilder: (context, state) => _fadeRoute(const ResinsView()),
+                    pageBuilder: (context, state) => _fadeRoute(
+                      const ModuleLockGate(moduleKey: 'resins', child: ResinsView()),
+                    ),
                   ),
                   GoRoute(
                     path: 'mounts',
-                    pageBuilder: (context, state) => _fadeRoute(const MountsView()),
+                    pageBuilder: (context, state) => _fadeRoute(
+                      const ModuleLockGate(moduleKey: 'mounts', child: MountsView()),
+                    ),
                   ),
                   GoRoute(
                     path: 'payments-report',
-                    pageBuilder: (context, state) => _fadeRoute(const PaymentsReportView()),
+                    pageBuilder: (context, state) => _fadeRoute(
+                      const ModuleLockGate(
+                        moduleKey: 'payments_report',
+                        child: PaymentsReportView(),
+                      ),
+                    ),
                   ),
                   GoRoute(
                     path: 'features',
-                    pageBuilder: (context, state) => _fadeRoute(const FeaturesView()),
+                    pageBuilder: (context, state) => _fadeRoute(
+                      const ModuleLockGate(
+                        moduleKey: 'features',
+                        child: FeaturesView(),
+                      ),
+                    ),
+                  ),
+                  GoRoute(
+                    path: 'sellers',
+                    pageBuilder: (context, state) => _fadeRoute(
+                      const ModuleLockGate(moduleKey: 'sellers', child: SellersView()),
+                    ),
                   ),
                   GoRoute(
                     path: 'audit-logs',
-                    pageBuilder: (context, state) => _fadeRoute(const AuditLogsView()),
+                    pageBuilder: (context, state) => _fadeRoute(
+                      const ModuleLockGate(
+                        moduleKey: 'audit_logs',
+                        child: AuditLogsView(),
+                      ),
+                    ),
                   ),
                   GoRoute(
                     path: 'sales-by-seller',
-                    pageBuilder: (context, state) => _fadeRoute(const SalesBySellerView()),
+                    pageBuilder: (context, state) => _fadeRoute(
+                      const ModuleLockGate(
+                        moduleKey: 'sales_by_seller',
+                        child: SalesBySellerView(),
+                      ),
+                    ),
                     routes: [
                       GoRoute(
                         path: ':name',
                         pageBuilder: (context, state) => _fadeRoute(
-                          SellerSalesView(sellerName: state.pathParameters['name']!),
+                          ModuleLockGate(
+                            moduleKey: 'sales_by_seller',
+                            child: SellerSalesView(
+                              sellerName: state.pathParameters['name']!,
+                            ),
+                          ),
                         ),
                       ),
                     ],
@@ -159,11 +251,34 @@ GoRouter appRouter(Ref ref) {
                   ),
                   GoRoute(
                     path: 'branches',
-                    pageBuilder: (context, state) => _fadeRoute(const BranchesView()),
+                    pageBuilder: (context, state) => _fadeRoute(
+                      const ModuleLockGate(moduleKey: 'branches', child: BranchesView()),
+                    ),
+                  ),
+                  GoRoute(
+                    path: 'organizations',
+                    pageBuilder: (context, state) => _fadeRoute(const OrganizationsView()),
+                    routes: [
+                      GoRoute(
+                        path: ':orgId',
+                        pageBuilder: (context, state) => _fadeRoute(
+                          OrganizationDetailView(
+                            orgId: state.pathParameters['orgId']!,
+                            tabParam: state.uri.queryParameters['tab'],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  GoRoute(
+                    path: 'role-permissions',
+                    pageBuilder: (context, state) =>
+                        _fadeRoute(const RolePermissionsView()),
                   ),
                   GoRoute(
                     path: 'users-management',
-                    pageBuilder: (context, state) => _fadeRoute(const UsersManagementView()),
+                    pageBuilder: (context, state) =>
+                        _fadeRoute(const UsersManagementView()),
                   ),
                 ],
               ),
@@ -197,7 +312,7 @@ GoRouter appRouter(Ref ref) {
       ),
     ],
   );
-}
+});
 
 CustomTransitionPage _fadeRoute(Widget child) {
   return CustomTransitionPage(

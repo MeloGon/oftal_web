@@ -49,6 +49,18 @@ class SettingsRemoteDataSource {
   Future<void> setBranchDiscountAuth(String branch, bool value) =>
       client.rpc('set_branch_discount_auth', params: {'p_sucursal': branch, 'p_value': value});
 
+  /// Actualiza las banderas de protección con contraseña de la cuenta actual (auditado).
+  Future<void> setMySecurityLock({
+    required bool protectSettings,
+    required bool protectDashboard,
+  }) => client.rpc(
+    'set_my_security_lock',
+    params: {
+      'p_protect_settings': protectSettings,
+      'p_protect_dashboard': protectDashboard,
+    },
+  );
+
   /// Auditoría: acción, entidad, id o correo; de la más reciente a la más antigua.
   Future<({List<AuditLogModel> items, int total})> searchAudit({String query = '', int page = 1, int pageSize = 25}) async {
     var q = client.from('audit_logs').select('id, action, entity, entity_id, user_email, detail, created_at');

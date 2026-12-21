@@ -16,21 +16,31 @@ class DashboardProvider extends _$DashboardProvider {
   @override
   DashboardState build() {
     Future.microtask(() {
+      if (_isDashboardLocked) return;
       load();
       if (isAdmin) loadActivity();
     });
     return const DashboardState();
   }
 
+  bool get _isDashboardLocked {
+    final profile = ref.read(authProvider).profile;
+    final unlocked = ref.read(securityLockProvider).unlocked;
+    return isDashboardProtectedForProfile(profile) && !unlocked;
+  }
+
   bool get isAdmin => hasRole(ref.read(authProvider).profile?.role, 'admin');
+  bool get _isVendorOnly => ref.read(authProvider).profile?.role == 'vendedor';
 
   /// Pide el resumen con la sucursal y el periodo actuales.
   Future<void> load() async {
+    if (_isDashboardLocked) return;
     final request = ++_lastRequest;
-    state = state.copyWith(isLoading: true, errorMessage: null);
+    final effectivePeriod = _isVendorOnly ? DashboardPeriod.today : state.period;
+    state = state.copyWith(isLoading: true, errorMessage: null, period: effectivePeriod);
     final result = await ref
         .read(dashboardRepositoryProvider)
-        .getSummary(branch: state.branch, period: state.period);
+        .getSummary(branch: state.branch, period: effectivePeriod);
     if (request != _lastRequest) return;
     result.fold(
       (f) => state = state.copyWith(isLoading: false, errorMessage: f.message),
@@ -39,6 +49,7 @@ class DashboardProvider extends _$DashboardProvider {
   }
 
   Future<void> setPeriod(DashboardPeriod period) async {
+    if (_isVendorOnly) return;
     if (period == state.period) return;
     state = state.copyWith(period: period);
     await load();
@@ -52,6 +63,7 @@ class DashboardProvider extends _$DashboardProvider {
   }
 
   Future<void> loadActivity({int limit = 8}) async {
+    if (_isDashboardLocked) return;
     final result = await ref
         .read(dashboardRepositoryProvider)
         .getActivity(limit: limit);

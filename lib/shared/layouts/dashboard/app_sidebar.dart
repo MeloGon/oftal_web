@@ -207,6 +207,14 @@ class _SidebarItemState extends State<_SidebarItem> {
                         ),
                       ),
                     ),
+                    if (widget.item.locked) ...[
+                      const SizedBox(width: 6),
+                      Icon(
+                        LucideIcons.lock,
+                        size: 13,
+                        color: c.mutedForeground,
+                      ),
+                    ],
                   ],
                 ],
               ),

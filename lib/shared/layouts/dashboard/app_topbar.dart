@@ -15,6 +15,8 @@ class AppTopbar extends StatelessWidget {
     this.branch,
     this.userName,
     this.userRole,
+    this.backLabel,
+    this.onBack,
     required this.onToggleMenu,
     required this.onLogout,
   });
@@ -24,6 +26,8 @@ class AppTopbar extends StatelessWidget {
   final String? branch;
   final String? userName;
   final String? userRole;
+  final String? backLabel;
+  final VoidCallback? onBack;
   final VoidCallback onToggleMenu;
   final VoidCallback onLogout;
 
@@ -46,6 +50,18 @@ class AppTopbar extends StatelessWidget {
             onPressed: onToggleMenu,
             icon: Icon(LucideIcons.panelLeft, size: 16, color: c.foreground),
           ),
+          if (onBack != null) ...[
+            const SizedBox(width: AppSpace.s2),
+            Tooltip(
+              message: backLabel ?? 'Volver',
+              child: ShadIconButton.outline(
+                width: 32,
+                height: 32,
+                onPressed: onBack,
+                icon: Icon(LucideIcons.arrowLeft, size: 15, color: c.foreground),
+              ),
+            ),
+          ],
           const SizedBox(width: AppSpace.s4),
           Expanded(
             child: Column(

@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:oftal_web/core/domain/module_permissions.dart';
 import 'package:oftal_web/core/enums/enums.dart';
 import 'package:oftal_web/core/theme/theme.dart';
 import 'package:oftal_web/features/dashboard/viewmodels/dashboard_provider.dart';
 import 'package:oftal_web/features/dashboard/viewmodels/dashboard_state.dart';
+import 'package:oftal_web/features/dashboard/views/dashboard_counter_mode.dart';
 import 'package:oftal_web/features/sales_history/views/dialogs/register_payment_dialog.dart';
 import 'package:oftal_web/router/router_name.dart';
 import 'package:oftal_web/shared/extensions/extensions.dart';
@@ -30,8 +32,27 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
 
   @override
   Widget build(BuildContext context) {
+    final profile = ref.watch(authProvider.select((s) => s.profile));
+    final unlocked = ref.watch(securityLockProvider.select((s) => s.unlocked));
+    final isDashboardLocked =
+        isDashboardProtectedForProfile(profile) && !unlocked;
+
+    ref.listen<SecurityLockState>(securityLockProvider, (prev, next) {
+      if (prev?.unlocked != true && next.unlocked) {
+        final current = ref.read(dashboardProviderProvider);
+        if (current.summary == null && !current.isLoading) {
+          ref.read(dashboardProviderProvider.notifier).retry();
+        }
+      }
+    });
+
+    if (isDashboardLocked) {
+      return DashboardCounterMode(userName: profile?.name);
+    }
+
     final state = ref.watch(dashboardProviderProvider);
     final notifier = ref.read(dashboardProviderProvider.notifier);
+    final isVendorOnly = profile?.role == 'vendedor';
     final s = state.summary;
     final wide = MediaQuery.sizeOf(context).width >= 1024;
     final padding = MediaQuery.sizeOf(context).width >= 768 ? 24.0 : 16.0;
@@ -49,16 +70,23 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               spacing: AppSpace.s4,
               children: [
-                _Header(state: state, isAdmin: notifier.isAdmin),
+                _Header(
+                  state: state,
+                  isAdmin: notifier.isAdmin,
+                  showPeriodFilter: !isVendorOnly,
+                ),
                 if (state.errorMessage != null)
                   _ErrorBanner(message: state.errorMessage!, onRetry: notifier.retry),
                 if (s != null) ...[
                   _Kpis(s: s),
-                  _split(
-                    wide,
-                    left: _SalesChart(s: s),
-                    right: s.paymentMethods == null ? null : _PaymentMethods(s: s),
-                  ),
+                  if (!isVendorOnly)
+                    _split(
+                      wide,
+                      left: _SalesChart(s: s),
+                      right: s.paymentMethods == null ? null : _PaymentMethods(s: s),
+                    )
+                  else if (s.paymentMethods != null)
+                    _PaymentMethods(s: s),
                   _Collections(s: s, wide: wide, onPay: _pay),
                   _split(
                     wide,
@@ -124,9 +152,14 @@ Widget _split(bool wide, {required Widget left, Widget? right, (int, int) flex =
 // ─── Encabezado ───────────────────────────────────────────────
 
 class _Header extends ConsumerWidget {
-  const _Header({required this.state, required this.isAdmin});
+  const _Header({
+    required this.state,
+    required this.isAdmin,
+    this.showPeriodFilter = true,
+  });
   final DashboardState state;
   final bool isAdmin;
+  final bool showPeriodFilter;
 
   /// "Buenos días" (5–11 h) / "Buenas tardes" (12–18 h) / "Buenas noches", hora de Lima.
   String _greeting(String? fullName) {
@@ -144,7 +177,7 @@ class _Header extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final c = context.colors;
     final notifier = ref.read(dashboardProviderProvider.notifier);
-    final profile = ref.watch(authProvider).profile;
+    final userName = ref.watch(authProvider.select((s) => s.profile?.name));
     return Wrap(
       alignment: WrapAlignment.spaceBetween,
       crossAxisAlignment: WrapCrossAlignment.end,
@@ -154,7 +187,7 @@ class _Header extends ConsumerWidget {
         Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(_greeting(profile?.name), style: AppText.heading.copyWith(color: c.foreground)),
+            Text(_greeting(userName), style: AppText.heading.copyWith(color: c.foreground)),
             Text(
               state.summary?.scopeLabel ?? 'Cargando tu resumen…',
               style: AppText.bodySm.copyWith(color: c.mutedForeground),
@@ -166,11 +199,17 @@ class _Header extends ConsumerWidget {
           runSpacing: 12,
           crossAxisAlignment: WrapCrossAlignment.end,
           children: [
-            Segmented<DashboardPeriod>(
-              options: [for (final p in DashboardPeriod.values) (p, p.label)],
-              value: state.period,
-              onChanged: notifier.setPeriod,
-            ),
+            if (showPeriodFilter)
+              Segmented<DashboardPeriod>(
+                options: [for (final p in DashboardPeriod.values) (p, p.label)],
+                value: state.period,
+                onChanged: notifier.setPeriod,
+              )
+            else
+              const Padding(
+                padding: EdgeInsets.only(bottom: 4),
+                child: AppBadge('Resumen de hoy'),
+              ),
             // Filtro de sucursal: solo admin o superior (el servidor lo ignora para los demás).
             if (isAdmin)
               SizedBox(
@@ -664,11 +703,15 @@ class _RecentSales extends StatelessWidget {
   }
 }
 
-class _QuickActions extends StatelessWidget {
+class _QuickActions extends ConsumerWidget {
   const _QuickActions();
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final role = ref.watch(authProvider.select((s) => s.profile?.role));
+    final overrides =
+        ref.watch(currentModuleOverridesProvider).value ?? const <ModulePermissionOverride>[];
+
     Widget action(IconData icon, String label, String path, {bool primary = false}) {
       final child = Text(label);
       final leading = Icon(icon, size: 16);
@@ -687,16 +730,23 @@ class _QuickActions extends StatelessWidget {
             );
     }
 
+    final buttons = <Widget>[
+      if (hasModuleAccess(role, 'sell', overrides))
+        action(LucideIcons.shoppingCart, 'Nueva venta', RouterName.sell, primary: true),
+      if (hasModuleAccess(role, 'search_patient', overrides))
+        action(LucideIcons.search, 'Buscar paciente', RouterName.searchPatient),
+      if (hasModuleAccess(role, 'sales_history', overrides))
+        action(LucideIcons.receipt, 'Historial de ventas', RouterName.salesHistory),
+    ];
+
+    if (buttons.isEmpty) return const SizedBox.shrink();
+
     return SectionCard(
       title: 'Accesos rápidos',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: AppSpace.s2,
-        children: [
-          action(LucideIcons.shoppingCart, 'Nueva venta', RouterName.sell, primary: true),
-          action(LucideIcons.search, 'Buscar paciente', RouterName.searchPatient),
-          action(LucideIcons.receipt, 'Historial de ventas', RouterName.salesHistory),
-        ],
+        children: buttons,
       ),
     );
   }
