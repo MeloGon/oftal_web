@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:oftal_web/shared/providers/providers.dart';
 import 'package:oftal_web/core/theme/theme.dart';
@@ -15,28 +16,32 @@ class AuthLayout extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     final wide = MediaQuery.sizeOf(context).width >= 1024;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final form = ColoredBox(
       color: c.card,
-      child: child,
+      child: SafeArea(child: child),
     );
 
-    return Scaffold(
-      backgroundColor: c.background,
-      body: wide
-          ? Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const Expanded(child: _BrandPanel()),
-                Container(
-                  width: 560,
-                  decoration: BoxDecoration(
-                    border: Border(left: BorderSide(color: c.border)),
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
+      child: Scaffold(
+        backgroundColor: c.background,
+        body: wide
+            ? Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Expanded(child: _BrandPanel()),
+                  Container(
+                    width: 560,
+                    decoration: BoxDecoration(
+                      border: Border(left: BorderSide(color: c.border)),
+                    ),
+                    child: form,
                   ),
-                  child: form,
-                ),
-              ],
-            )
-          : form,
+                ],
+              )
+            : form,
+      ),
     );
   }
 }

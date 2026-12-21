@@ -1,5 +1,6 @@
 // C-21 Topbar
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:oftal_web/core/theme/theme.dart';
 import 'package:oftal_web/shared/ui/row_menu.dart';
@@ -35,69 +36,81 @@ class AppTopbar extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     final width = MediaQuery.sizeOf(context).width;
-    return Container(
-      height: AppSizes.topbar,
-      padding: EdgeInsets.symmetric(horizontal: width >= 768 ? 24 : 16),
-      decoration: BoxDecoration(
-        color: c.card,
-        border: Border(bottom: BorderSide(color: c.sidebarBorder)),
-      ),
-      child: Row(
-        children: [
-          ShadIconButton.ghost(
-            width: 32,
-            height: 32,
-            onPressed: onToggleMenu,
-            icon: Icon(LucideIcons.panelLeft, size: 16, color: c.foreground),
-          ),
-          if (onBack != null) ...[
-            const SizedBox(width: AppSpace.s2),
-            Tooltip(
-              message: backLabel ?? 'Volver',
-              child: ShadIconButton.outline(
-                width: 32,
-                height: 32,
-                onPressed: onBack,
-                icon: Icon(LucideIcons.arrowLeft, size: 15, color: c.foreground),
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: c.card,
+          border: Border(bottom: BorderSide(color: c.sidebarBorder)),
+        ),
+        child: SafeArea(
+          bottom: false,
+          child: SizedBox(
+            height: AppSizes.topbar,
+            child: Padding(
+              padding: EdgeInsets.symmetric(horizontal: width >= 768 ? 24 : 16),
+              child: Row(
+                children: [
+                  ShadIconButton.ghost(
+                    width: 32,
+                    height: 32,
+                    onPressed: onToggleMenu,
+                    icon: Icon(LucideIcons.panelLeft, size: 16, color: c.foreground),
+                  ),
+                  if (onBack != null) ...[
+                    const SizedBox(width: AppSpace.s2),
+                    Tooltip(
+                      message: backLabel ?? 'Volver',
+                      child: ShadIconButton.outline(
+                        width: 32,
+                        height: 32,
+                        onPressed: onBack,
+                        icon: Icon(LucideIcons.arrowLeft, size: 15, color: c.foreground),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(width: AppSpace.s4),
+                  Expanded(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppText.heading.copyWith(
+                            fontSize: 18,
+                            letterSpacing: -0.27,
+                            color: c.foreground,
+                          ),
+                        ),
+                        if (description != null && width >= 768)
+                          Text(
+                            description!,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppText.bodySm.copyWith(color: c.mutedForeground),
+                          ),
+                      ],
+                    ),
+                  ),
+                  if (branch != null && branch!.isNotEmpty && width >= 640) ...[
+                    _BranchPill(branch: branch!),
+                    const SizedBox(width: AppSpace.s2),
+                  ],
+                  const _ThemeToggle(),
+                  const SizedBox(width: AppSpace.s2),
+                  Container(width: 1, height: 24, color: c.border),
+                  const SizedBox(width: AppSpace.s2),
+                  if (userName != null && userName!.isNotEmpty)
+                    _UserMenu(name: userName!, role: userRole, onLogout: onLogout),
+                ],
               ),
             ),
-          ],
-          const SizedBox(width: AppSpace.s4),
-          Expanded(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppText.heading.copyWith(
-                    fontSize: 18,
-                    letterSpacing: -0.27,
-                    color: c.foreground,
-                  ),
-                ),
-                if (description != null && width >= 768)
-                  Text(
-                    description!,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppText.bodySm.copyWith(color: c.mutedForeground),
-                  ),
-              ],
-            ),
           ),
-          if (branch != null && branch!.isNotEmpty && width >= 640) ...[
-            _BranchPill(branch: branch!),
-            const SizedBox(width: AppSpace.s2),
-          ],
-          const _ThemeToggle(),
-          const SizedBox(width: AppSpace.s2),
-          Container(width: 1, height: 24, color: c.border),
-          const SizedBox(width: AppSpace.s2),
-          if (userName != null && userName!.isNotEmpty) _UserMenu(name: userName!, role: userRole, onLogout: onLogout),
-        ],
+        ),
       ),
     );
   }

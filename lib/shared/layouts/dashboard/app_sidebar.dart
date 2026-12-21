@@ -43,87 +43,106 @@ class AppSidebar extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             // Marca
-            Container(
-              height: AppSizes.topbar,
-              padding: EdgeInsets.symmetric(horizontal: collapsed ? 0 : 18),
+            DecoratedBox(
               decoration: BoxDecoration(
                 border: Border(bottom: BorderSide(color: c.sidebarBorder)),
               ),
-              child: Row(
-                mainAxisAlignment: collapsed
-                    ? MainAxisAlignment.center
-                    : MainAxisAlignment.start,
-                children: [
-                  const BrandMark(size: 28),
-                  if (!collapsed) ...[
-                    const SizedBox(width: 10),
-                    Text(
-                      'Optinova',
-                      style: AppText.heading.copyWith(
-                        fontSize: 17,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: -0.4,
-                        color: c.foreground,
-                      ),
+              child: SafeArea(
+                bottom: false,
+                right: false,
+                child: SizedBox(
+                  height: AppSizes.topbar,
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(horizontal: collapsed ? 0 : 18),
+                    child: Row(
+                      mainAxisAlignment: collapsed
+                          ? MainAxisAlignment.center
+                          : MainAxisAlignment.start,
+                      children: [
+                        const BrandMark(size: 28),
+                        if (!collapsed) ...[
+                          const SizedBox(width: 10),
+                          Text(
+                            'Optinova',
+                            style: AppText.heading.copyWith(
+                              fontSize: 17,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: -0.4,
+                              color: c.foreground,
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
-                  ],
-                ],
+                  ),
+                ),
               ),
             ),
             Expanded(
-              child: ListView(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
-                children: [
-                  for (final (i, section) in sections.indexed) ...[
-                    if (collapsed)
-                      i == 0
-                          ? const SizedBox.shrink()
-                          : Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 10,
-                              ),
-                              child: Divider(height: 1, color: c.sidebarBorder),
-                            )
-                    else
-                      Padding(
-                        padding: EdgeInsets.fromLTRB(10, i == 0 ? 2 : 14, 10, 6),
-                        child: Text(
-                          section.title.toUpperCase(),
-                          maxLines: 1,
-                          style: AppText.overline.copyWith(
-                            color: c.mutedForeground,
+              child: MediaQuery.removePadding(
+                context: context,
+                removeTop: true,
+                removeBottom: true,
+                child: ListView(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+                  children: [
+                    for (final (i, section) in sections.indexed) ...[
+                      if (collapsed)
+                        i == 0
+                            ? const SizedBox.shrink()
+                            : Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 10,
+                                ),
+                                child: Divider(height: 1, color: c.sidebarBorder),
+                              )
+                      else
+                        Padding(
+                          padding: EdgeInsets.fromLTRB(10, i == 0 ? 2 : 14, 10, 6),
+                          child: Text(
+                            section.title.toUpperCase(),
+                            maxLines: 1,
+                            style: AppText.overline.copyWith(
+                              color: c.mutedForeground,
+                            ),
                           ),
                         ),
-                      ),
-                    for (final item in section.items)
-                      _SidebarItem(
-                        item: item,
-                        active: item.isActive(location),
-                        collapsed: collapsed,
-                        onTap: () {
-                          context.go(item.path);
-                          onNavigate?.call();
-                        },
-                      ),
+                      for (final item in section.items)
+                        _SidebarItem(
+                          item: item,
+                          active: item.isActive(location),
+                          collapsed: collapsed,
+                          onTap: () {
+                            context.go(item.path);
+                            onNavigate?.call();
+                          },
+                        ),
+                    ],
                   ],
-                ],
+                ),
               ),
             ),
-            Container(
-              padding: const EdgeInsets.all(10),
+            DecoratedBox(
               decoration: BoxDecoration(
                 border: Border(top: BorderSide(color: c.sidebarBorder)),
               ),
-              child: _SidebarButton(
-                icon: overlay
-                    ? LucideIcons.x
-                    : collapsed
-                    ? LucideIcons.panelLeft
-                    : LucideIcons.panelLeftClose,
-                label: overlay ? 'Cerrar menú' : 'Colapsar menú',
-                collapsed: collapsed,
-                onTap: onToggle,
+              child: SafeArea(
+                top: false,
+                right: false,
+                child: Padding(
+                  padding: const EdgeInsets.all(10),
+                  child: _SidebarButton(
+                    icon: overlay
+                        ? LucideIcons.x
+                        : collapsed
+                        ? LucideIcons.panelLeft
+                        : LucideIcons.panelLeftClose,
+                    label: overlay ? 'Cerrar menú' : 'Colapsar menú',
+                    collapsed: collapsed,
+                    onTap: onToggle,
+                  ),
+                ),
               ),
             ),
           ],

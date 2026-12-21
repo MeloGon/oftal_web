@@ -145,7 +145,12 @@ class _DashboardLayoutState extends ConsumerState<DashboardLayout> {
                           }
                         },
                       ),
-                      Expanded(child: widget.child),
+                      Expanded(
+                        child: SafeArea(
+                          top: false,
+                          child: widget.child,
+                        ),
+                      ),
                     ],
                   ),
                 ),
