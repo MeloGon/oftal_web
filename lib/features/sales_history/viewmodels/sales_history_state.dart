@@ -3,7 +3,7 @@ import 'package:oftal_web/shared/models/shared_models.dart';
 /// all | balance (con saldo) | paid (pagadas)
 enum SaleStatusFilter { all, balance, paid }
 
-/// Estado del Historial de ventas (= `SalesHistoryStore` de Angular).
+/// Estado del Historial de ventas.
 class SalesHistoryState {
   const SalesHistoryState({
     this.items = const [],
@@ -20,7 +20,9 @@ class SalesHistoryState {
     this.page = 1,
     this.pageSize = 25,
     this.changeDateEnabled = true,
+    this.activeSellers = const [],
     this.sellers = const [],
+    this.includeHistoricalSellers = false,
   });
 
   final List<SalesModel> items;
@@ -42,8 +44,33 @@ class SalesHistoryState {
   /// `app_config.feature_change_date`: apagado de emergencia para toda la empresa.
   final bool changeDateEnabled;
 
-  /// Opciones del filtro de vendedor (función `sale_sellers`).
+  /// Vendedores activos del catálogo (`public.vendedores` con `activo = true`).
+  final List<String> activeSellers;
+
+  /// Vendedores históricos de `sale_sellers()` (cargados al encender `includeHistoricalSellers`).
   final List<({String name, int salesCount})> sellers;
+
+  /// Si es `true`, el selector de Vendedor agrega nombres históricos de `sale_sellers()`.
+  final bool includeHistoricalSellers;
+
+  /// Nombres a mostrar en el selector de vendedor según el switch *Históricos*.
+  List<String> get visibleSellerNames {
+    final result = <String>[];
+    final seen = <String>{};
+    for (final name in activeSellers) {
+      final trimmed = name.trim();
+      if (trimmed.isEmpty) continue;
+      if (seen.add(trimmed.toLowerCase())) result.add(trimmed);
+    }
+    if (includeHistoricalSellers) {
+      for (final item in sellers) {
+        final trimmed = item.name.trim();
+        if (trimmed.isEmpty) continue;
+        if (seen.add(trimmed.toLowerCase())) result.add(trimmed);
+      }
+    }
+    return result;
+  }
 
   double get pageTotal => items.fold(0, (s, e) => s + (e.totalWithDiscount ?? e.total ?? 0));
   double get pageRest => items.fold(0, (s, e) => s + (e.rest ?? 0));
@@ -67,7 +94,9 @@ class SalesHistoryState {
     int? page,
     int? pageSize,
     bool? changeDateEnabled,
+    List<String>? activeSellers,
     List<({String name, int salesCount})>? sellers,
+    bool? includeHistoricalSellers,
   }) => SalesHistoryState(
     items: items ?? this.items,
     total: total ?? this.total,
@@ -83,6 +112,8 @@ class SalesHistoryState {
     page: page ?? this.page,
     pageSize: pageSize ?? this.pageSize,
     changeDateEnabled: changeDateEnabled ?? this.changeDateEnabled,
+    activeSellers: activeSellers ?? this.activeSellers,
     sellers: sellers ?? this.sellers,
+    includeHistoricalSellers: includeHistoricalSellers ?? this.includeHistoricalSellers,
   );
 }

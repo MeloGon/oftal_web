@@ -66,10 +66,42 @@ class SalesHistory extends _$SalesHistory {
     });
   }
 
-  /// Si falla, el filtro se queda solo con "Todos los vendedores".
+  /// Carga vendedores activos por defecto (`public.vendedores` con `activo = true`).
   Future<void> _loadSellers() async {
-    final result = await ref.read(saleRepositoryProvider).listSellers();
-    result.fold((_) {}, (s) => state = state.copyWith(sellers: s));
+    final result = await ref.read(sellerRepositoryProvider).getSellers();
+    result.fold(
+      (_) {},
+      (list) => state = state.copyWith(
+        activeSellers: [for (final s in list) if (s.name.trim().isNotEmpty) s.name.trim()],
+      ),
+    );
+  }
+
+  /// Activa o desactiva la inclusión de nombres históricos (`sale_sellers()`) en el selector.
+  Future<void> setIncludeHistoricalSellers(bool include) async {
+    if (include == state.includeHistoricalSellers) return;
+    if (include) {
+      state = state.copyWith(includeHistoricalSellers: true);
+      if (state.sellers.isEmpty) {
+        final result = await ref.read(saleRepositoryProvider).listSellers();
+        result.fold((_) {}, (s) => state = state.copyWith(sellers: s));
+      }
+      return;
+    }
+
+    // Al apagar Históricos, si el vendedor seleccionado ya no está entre los activos, se limpia.
+    final selected = state.seller;
+    final stillActive =
+        selected == null ||
+        state.activeSellers.any((n) => n.toLowerCase() == selected.toLowerCase());
+    state = state.copyWith(
+      includeHistoricalSellers: false,
+      clearSeller: !stillActive,
+      page: stillActive ? state.page : 1,
+    );
+    if (!stillActive) {
+      await load();
+    }
   }
 
   /// Elimina la venta y recarga. Devuelve el mensaje de error, o null si salió bien (forma que

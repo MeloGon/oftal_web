@@ -21,6 +21,12 @@ const _actionLabels = {
   'delete_sale': 'Eliminar venta',
   'change_date': 'Cambiar fecha',
   'register_payment': 'Registrar pago',
+  'create_seller': 'Crear vendedor',
+  'update_seller': 'Editar vendedor',
+  'delete_seller': 'Eliminar vendedor',
+  'set_role_module_permission': 'Cambiar permiso de módulo',
+  'reset_role_module_permissions': 'Restablecer permisos por rol',
+  'update_security_lock': 'Cambiar bloqueo de seguridad',
 };
 
 /// `{a: 1, b: 2}` → "a: 1 · b: 2".

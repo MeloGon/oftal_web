@@ -7,10 +7,135 @@ import 'package:oftal_web/core/theme/theme.dart';
 import 'package:oftal_web/shared/layouts/dashboard/dashboard_nav.dart';
 import 'package:oftal_web/shared/providers/providers.dart';
 import 'package:oftal_web/shared/ui/ui.dart';
+import 'package:oftal_web/shared/utils/supabase_error_message.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
-import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
 
-String _msg(Object e) => e is PostgrestException ? e.message : e.toString().replaceFirst(RegExp(r'^Exception: '), '');
+String _msg(Object e) => mapSupabaseErrorMessage(e);
+
+/// Panel reutilizable de sucursales para una empresa concreta (usado en el Hub de Empresas).
+class OrganizationBranchesPanel extends ConsumerWidget {
+  const OrganizationBranchesPanel({
+    super.key,
+    required this.organizationId,
+    this.organizationName,
+  });
+
+  final String organizationId;
+  final String? organizationName;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final async = ref.watch(branchesProvider);
+    final all = async.value ?? const <Branch>[];
+    final branches = all.where((b) => b.companyId == organizationId).toList();
+    final openCount = branches.where((b) => b.active).length;
+    final closedCount = branches.length - openCount;
+
+    Future<void> toggle(Branch b) async {
+      if (b.active) {
+        final ok = await confirmDialog(
+          context,
+          title: '¿Cerrar esta sucursal?',
+          text:
+              '"${b.name}" dejará de ofrecerse al crear ventas, pacientes y revisiones nuevas. Su historial se conserva y puedes reabrirla.',
+          confirmLabel: 'Cerrar sucursal',
+        );
+        if (!ok) return;
+      }
+      try {
+        await ref.read(branchesRemoteDataSourceProvider).update(b.id, active: !b.active);
+        await ref.read(branchesProvider.notifier).reload();
+        if (context.mounted) {
+          showToast(
+            context,
+            tone: ToastTone.success,
+            title: b.active ? 'Sucursal cerrada' : 'Sucursal reabierta',
+          );
+        }
+      } catch (e) {
+        if (context.mounted) {
+          showToast(context, tone: ToastTone.danger, title: 'No se pudo completar', text: _msg(e));
+        }
+      }
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: AppSpace.s4,
+      children: [
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 12,
+          runSpacing: 12,
+          children: [
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                AppBadge('$openCount ${openCount == 1 ? 'abierta' : 'abiertas'}', tone: BadgeTone.success),
+                if (closedCount > 0)
+                  AppBadge('$closedCount ${closedCount == 1 ? 'cerrada' : 'cerradas'}', tone: BadgeTone.neutral),
+              ],
+            ),
+            ShadButton(
+              onPressed: () => _showBranchForm(context, companyId: organizationId),
+              leading: const Icon(LucideIcons.plus, size: 16),
+              child: const Text('Nueva sucursal'),
+            ),
+          ],
+        ),
+        if (async.hasError) FormError(_msg(async.error!)),
+        if (!async.hasValue && async.isLoading)
+          AppTable(
+            minWidth: 320,
+            columns: const [AppColumn('Sucursal', flex: 4), AppColumn('Estado', flex: 2), AppColumn('', width: 56)],
+            rows: [
+              for (var i = 0; i < 3; i++)
+                const [Skeleton(width: 128, height: 12), Skeleton(width: 64, height: 20), SizedBox.shrink()],
+            ],
+          )
+        else if (branches.isEmpty && !async.hasError)
+          SectionCard(
+            padding: EdgeInsets.zero,
+            child: EmptyStateView(
+              icon: LucideIcons.store,
+              title: 'Sin sucursales',
+              text: (organizationName?.isNotEmpty ?? false)
+                  ? 'Todavía no hay sucursales registradas en $organizationName.'
+                  : 'Todavía no hay sucursales registradas.',
+            ),
+          )
+        else
+          AppTable(
+            busy: async.isLoading && async.hasValue,
+            minWidth: 320,
+            columns: const [
+              AppColumn('Sucursal', flex: 4),
+              AppColumn('Estado', flex: 2),
+              AppColumn('', width: 56, alignEnd: true),
+            ],
+            rows: [
+              for (final b in branches)
+                [
+                  Opacity(opacity: b.active ? 1 : 0.6, child: Text(b.name, style: const TextStyle(fontWeight: FontWeight.w500))),
+                  Opacity(
+                    opacity: b.active ? 1 : 0.6,
+                    child: AppBadge(b.active ? 'Abierta' : 'Cerrada', tone: b.active ? BadgeTone.success : BadgeTone.neutral),
+                  ),
+                  RowMenu(
+                    items: [
+                      RowMenuItem('Renombrar', () => _showBranchForm(context, branch: b)),
+                      RowMenuItem(b.active ? 'Cerrar' : 'Reabrir', () => toggle(b)),
+                    ],
+                  ),
+                ],
+            ],
+          ),
+      ],
+    );
+  }
+}
 
 /// Sucursales (= `branches.page` de Angular). Un admin ve las de su empresa; un megadmin
 /// las de todas (agrupadas por empresa) y además puede crear empresas.
@@ -20,7 +145,7 @@ class BranchesView extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final async = ref.watch(branchesProvider);
-    final isMegadmin = hasRole(ref.watch(authProvider).profile?.role, 'megadmin');
+    final isMegadmin = hasRole(ref.watch(authProvider.select((s) => s.profile?.role)), 'megadmin');
     final c = context.colors;
 
     final groups = <String, List<Branch>>{};
@@ -79,7 +204,7 @@ class BranchesView extends ConsumerWidget {
                 Align(
                   alignment: Alignment.centerRight,
                   child: ShadButton.outline(
-                    onPressed: () => _showCompanyWizard(context),
+                    onPressed: () => showCompanyWizardDialog(context),
                     leading: const Icon(LucideIcons.building2, size: 16),
                     child: const Text('Nueva empresa'),
                   ),
@@ -206,9 +331,19 @@ class _BranchFormState extends ConsumerState<_BranchForm> {
   }
 }
 
-Future<void> _showCompanyWizard(BuildContext context) async {
+/// Abre el wizard de 3 pasos para crear una nueva empresa (reutilizado en Sucursales y Hub de Empresas).
+Future<bool> showCompanyWizardDialog(BuildContext context) async {
   final ok = await showAppDialog<bool>(context, (_) => const _CompanyWizard());
-  if (ok == true && context.mounted) showToast(context, tone: ToastTone.success, title: 'Empresa creada', text: 'Ya puede entrar su administrador.');
+  if (ok == true && context.mounted) {
+    showToast(
+      context,
+      tone: ToastTone.success,
+      title: 'Empresa creada',
+      text: 'Ya puede entrar su administrador.',
+    );
+    return true;
+  }
+  return false;
 }
 
 /// Alta de empresa en 3 pasos: empresa, primera sucursal y administrador. Todo se manda
@@ -258,6 +393,7 @@ class _CompanyWizardState extends ConsumerState<_CompanyWizard> {
         adminPassword: _adminPassword.text,
       );
       await ref.read(branchesProvider.notifier).reload();
+      ref.invalidate(organizationsListProvider);
       if (mounted) Navigator.of(context).pop(true);
     } catch (e) {
       if (mounted) {

@@ -12,7 +12,7 @@ import 'package:oftal_web/shared/extensions/extensions.dart';
 import 'package:oftal_web/shared/layouts/dashboard/dashboard_nav.dart';
 import 'package:oftal_web/shared/models/shared_models.dart';
 import 'package:oftal_web/shared/providers/providers.dart';
-import 'package:oftal_web/shared/services/receipt_pdf_service.dart';
+import 'package:oftal_web/shared/services/receipt_pdf_service.dart' deferred as receipt_pdf;
 import 'package:oftal_web/shared/ui/ui.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
@@ -84,7 +84,10 @@ class _SalesHistoryViewState extends ConsumerState<SalesHistoryView> {
     final details = await ref.read(saleRepositoryProvider).getSaleDetails(s.id!);
     await details.fold(
       (f) async => showToast(context, tone: ToastTone.danger, title: 'No se pudo generar el recibo', text: f.message),
-      (items) => ReceiptPdfService.generateAndDownloadReceipt(sale: s, details: items),
+      (items) async {
+        await receipt_pdf.loadLibrary();
+        await receipt_pdf.ReceiptPdfService.generateAndDownloadReceipt(sale: s, details: items);
+      },
     );
   }
 
@@ -92,7 +95,7 @@ class _SalesHistoryViewState extends ConsumerState<SalesHistoryView> {
   Widget build(BuildContext context) {
     final st = ref.watch(salesHistoryProvider);
     final c = context.colors;
-    final profile = ref.watch(authProvider).profile;
+    final profile = ref.watch(authProvider.select((s) => s.profile));
     final canChangeDate =
         st.changeDateEnabled && profile != null && (profile.role != 'vendedor' || profile.canChangeDate);
     final padding = MediaQuery.sizeOf(context).width >= 768 ? 24.0 : 16.0;
@@ -137,21 +140,50 @@ class _SalesHistoryViewState extends ConsumerState<SalesHistoryView> {
         ),
       ),
     );
+    final visibleSellers = st.visibleSellerNames;
     final sellerField = SizedBox(
-      width: 224,
-      child: labeled(
-        'Vendedor',
-        ShadSelect<String>(
-          key: ValueKey('seller-${st.seller}'),
-          initialValue: st.seller ?? '',
-          maxHeight: 320,
-          selectedOptionBuilder: (context, v) => Text(v.isEmpty ? 'Todos los vendedores' : v),
-          onChanged: (v) => _n.setSeller(v == null || v.isEmpty ? null : v),
-          options: [
-            const ShadOption(value: '', child: Text('Todos los vendedores')),
-            for (final seller in st.sellers) ShadOption(value: seller.name, child: Text(seller.name)),
-          ],
-        ),
+      width: 244,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 6,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text('Vendedor', style: AppText.label.copyWith(color: c.foreground)),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                spacing: 6,
+                children: [
+                  Text(
+                    'Históricos',
+                    style: AppText.caption.copyWith(color: c.mutedForeground),
+                  ),
+                  Transform.scale(
+                    scale: 0.78,
+                    alignment: Alignment.centerRight,
+                    child: ShadSwitch(
+                      value: st.includeHistoricalSellers,
+                      onChanged: _n.setIncludeHistoricalSellers,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          ShadSelect<String>(
+            key: ValueKey('seller-${st.seller}-${st.includeHistoricalSellers}-${visibleSellers.length}'),
+            initialValue: st.seller ?? '',
+            maxHeight: 320,
+            selectedOptionBuilder: (context, v) => Text(v.isEmpty ? 'Todos los vendedores' : v),
+            onChanged: (v) => _n.setSeller(v == null || v.isEmpty ? null : v),
+            options: [
+              const ShadOption(value: '', child: Text('Todos los vendedores')),
+              for (final sellerName in visibleSellers)
+                ShadOption(value: sellerName, child: Text(sellerName)),
+            ],
+          ),
+        ],
       ),
     );
     final buttons = [
