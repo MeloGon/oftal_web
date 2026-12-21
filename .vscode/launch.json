@@ -10,6 +10,14 @@
         "--dart-define-from-file=env/dev.json",
         "--no-web-resources-cdn"
       ]
+    },
+    {
+      "name": "oftal dev mobile (optinova-db)",
+      "request": "launch",
+      "type": "dart",
+      "toolArgs": [
+        "--dart-define-from-file=env/dev.json"
+      ]
     }
   ]
 }
