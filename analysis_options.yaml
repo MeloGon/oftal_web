@@ -7,5 +7,7 @@ analyzer:
     - android/**
     - ios/**
     - web/**
+    - macos/**
+    - linux/**
 plugins:
   riverpod_lint: ^3.1.9

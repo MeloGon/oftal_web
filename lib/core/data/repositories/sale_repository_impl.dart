@@ -1,4 +1,5 @@
 import 'package:fpdart/fpdart.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
 import 'package:oftal_web/core/data/datasources/remote/sale_remote_datasource.dart';
 import 'package:oftal_web/core/domain/repositories/sale_repository.dart';
 import 'package:oftal_web/core/errors/failures.dart';
@@ -21,8 +22,7 @@ class SaleRepositoryImpl implements SaleRepository {
   }
 
   @override
-  Future<Either<Failure, ({List<SalesModel> items, bool hasMore})>>
-  getSalesPage({
+  Future<Either<Failure, ({List<SalesModel> items, bool hasMore})>> getSalesPage({
     String? filter,
     String? query,
     bool isDate = false,
@@ -87,60 +87,6 @@ class SaleRepositoryImpl implements SaleRepository {
   }
 
   @override
-  Future<Either<Failure, List<SalesDetailsModel>>> getSaleDetails(
-    String folioSale,
-  ) async {
-    try {
-      return Right(await _dataSource.getSaleDetails(folioSale));
-    } catch (e) {
-      return Left(Failure.server(e.toString()));
-    }
-  }
-
-  @override
-  Future<Either<Failure, Unit>> insertSalesDetails(
-    List<SalesDetailsModel> items,
-  ) async {
-    try {
-      await _dataSource.insertSalesDetails(items);
-      return const Right(unit);
-    } catch (e) {
-      return Left(Failure.server(e.toString()));
-    }
-  }
-
-  @override
-  Future<Either<Failure, Unit>> insertShortSale(SalesModel sale) async {
-    try {
-      await _dataSource.insertShortSale(sale);
-      return const Right(unit);
-    } catch (e) {
-      return Left(Failure.server(e.toString()));
-    }
-  }
-
-  @override
-  Future<Either<Failure, Unit>> deleteSale(String folioSale) async {
-    try {
-      await _dataSource.deleteShortSale(folioSale);
-      await _dataSource.deleteSaleDetails(folioSale);
-      return const Right(unit);
-    } catch (e) {
-      return Left(Failure.server(e.toString()));
-    }
-  }
-
-  @override
-  Future<Either<Failure, Unit>> updateShortSale(SalesModel sale) async {
-    try {
-      await _dataSource.updateShortSale(sale);
-      return const Right(unit);
-    } catch (e) {
-      return Left(Failure.server(e.toString()));
-    }
-  }
-
-  @override
   Future<Either<Failure, List<String>>> getSalesDatesInRange({
     required String branch,
     required String from,
@@ -160,14 +106,74 @@ class SaleRepositoryImpl implements SaleRepository {
   }
 
   @override
-  Future<Either<Failure, Unit>> updateSaleDate(
-    String folioSale,
-    String fecha,
-    String fechaActualizada,
-    String idRemision,
+  Future<Either<Failure, List<SalesDetailsModel>>> getSaleDetails(
+    String saleId,
   ) async {
     try {
-      await _dataSource.updateSaleDate(folioSale, fecha, fechaActualizada, idRemision);
+      return Right(await _dataSource.getSaleDetails(saleId));
+    } catch (e) {
+      return Left(Failure.server(e.toString()));
+    }
+  }
+
+  @override
+  Future<Either<Failure, SalesModel>> createSale({
+    required SalesModel sale,
+    required List<SalesDetailsModel> items,
+    String? discountReason,
+    String? paymentMethod,
+  }) async {
+    try {
+      return Right(
+        await _dataSource.createSale(
+          sale: sale,
+          items: items,
+          discountReason: discountReason,
+          paymentMethod: paymentMethod,
+        ),
+      );
+    } on PostgrestException catch (e) {
+      // `create_sale` valida en el servidor y responde con un mensaje para el usuario.
+      return Left(Failure.server(e.message));
+    } catch (e) {
+      return Left(Failure.server(e.toString()));
+    }
+  }
+
+  @override
+  Future<Either<Failure, Unit>> deleteSale(
+    String saleId, {
+    String? supervisorEmail,
+    String? supervisorPassword,
+  }) async {
+    try {
+      await _dataSource.deleteSale(
+        saleId,
+        supervisorEmail: supervisorEmail,
+        supervisorPassword: supervisorPassword,
+      );
+      return const Right(unit);
+    } catch (e) {
+      return Left(Failure.server(e.toString().replaceFirst(RegExp(r'^Exception: '), '')));
+    }
+  }
+
+  @override
+  Future<Either<Failure, List<({String name, int salesCount})>>> listSellers() async {
+    try {
+      return Right(await _dataSource.listSellers());
+    } catch (e) {
+      return Left(Failure.server(e.toString()));
+    }
+  }
+
+  @override
+  Future<Either<Failure, Unit>> updateSaleDate(
+    String saleId,
+    String date,
+  ) async {
+    try {
+      await _dataSource.updateSaleDate(saleId, date);
       return const Right(unit);
     } catch (e) {
       return Left(Failure.server(e.toString()));
@@ -175,20 +181,56 @@ class SaleRepositoryImpl implements SaleRepository {
   }
 
   @override
-  Future<Either<Failure, Unit>> updateAccountPayment(
-    String idRemision,
-    double newAccount,
-    double newRest,
-    String fechaPago,
-  ) async {
+  Future<Either<Failure, ({List<SalesModel> items, int total})>> getSalesByPatient(
+    String patientId, {
+    int page = 1,
+    int pageSize = 10,
+  }) async {
     try {
-      await _dataSource.updateAccountPayment(
-        idRemision,
-        newAccount,
-        newRest,
-        fechaPago,
+      return Right(
+        await _dataSource.getSalesByPatient(patientId, page: page, pageSize: pageSize),
       );
-      return const Right(unit);
+    } catch (e) {
+      return Left(Failure.server(e.toString()));
+    }
+  }
+
+  @override
+  Future<Either<Failure, ({List<SalesModel> items, int total})>> searchTable({
+    String query = '',
+    String? branch,
+    String? seller,
+    String? date,
+    String status = 'all',
+    int page = 1,
+    int pageSize = 25,
+  }) async {
+    try {
+      return Right(
+        await _dataSource.searchTable(
+          query: query,
+          branch: branch,
+          seller: seller,
+          date: date,
+          status: status,
+          page: page,
+          pageSize: pageSize,
+        ),
+      );
+    } catch (e) {
+      return Left(Failure.server(e.toString()));
+    }
+  }
+
+  @override
+  Future<Either<Failure, ({int all, int balance, int paid})>> countByStatus({
+    String query = '',
+    String? branch,
+    String? seller,
+    String? date,
+  }) async {
+    try {
+      return Right(await _dataSource.countByStatus(query: query, branch: branch, seller: seller, date: date));
     } catch (e) {
       return Left(Failure.server(e.toString()));
     }

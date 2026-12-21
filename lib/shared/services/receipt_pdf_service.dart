@@ -2,9 +2,10 @@ import 'dart:typed_data';
 import 'package:intl/intl.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
-import 'package:universal_html/html.dart' as html;
+import 'package:oftal_web/shared/services/file_download.dart';
 import 'package:oftal_web/shared/models/sales_details_model.dart';
 import 'package:oftal_web/shared/models/sales_model.dart';
+import 'package:oftal_web/shared/utils/sale_item_display.dart';
 
 class ReceiptPdfService {
   ReceiptPdfService._();
@@ -22,42 +23,6 @@ class ReceiptPdfService {
     } catch (_) {
       return raw;
     }
-  }
-
-  static String _itemDescription(SalesDetailsModel d) {
-    if (d.mountPrice != null || d.mountQuantity != null) {
-      final parts = [
-        d.mountBrand,
-        d.mountModel,
-      ].where((s) => s?.isNotEmpty == true).join(' ');
-      return parts.isNotEmpty ? parts : (d.mountText ?? d.mount ?? 'Montura');
-    }
-    if (d.description?.isNotEmpty == true) return d.description!;
-    if (d.text?.isNotEmpty == true) return d.text!;
-    final specs = [
-      d.design,
-      d.line,
-      d.material,
-      d.technology,
-    ].where((s) => s?.isNotEmpty == true).join(' / ');
-    return specs.isNotEmpty ? specs : 'Lente';
-  }
-
-  static String? _itemSubline(SalesDetailsModel d) {
-    if (d.mountPrice != null || d.mountQuantity != null) {
-      return d.mountColor?.isNotEmpty == true ? 'Color: ${d.mountColor}' : null;
-    }
-    final specs = [
-      d.design,
-      d.line,
-      d.material,
-      d.technology,
-    ].where((s) => s?.isNotEmpty == true).join(' / ');
-    if (specs.isNotEmpty &&
-        (d.text?.isNotEmpty == true || d.description?.isNotEmpty == true)) {
-      return specs;
-    }
-    return null;
   }
 
   /// Genera y descarga el recibo térmico de 80mm monocromático (Propuesta Óptica Pro)
@@ -209,11 +174,11 @@ class ReceiptPdfService {
             divider(thickness: 0.8, vMargin: 1),
 
             // ─── 6. Lista de Ítems ────────────────────────────────────
-            ...details.map((d) {
-              final qty = d.mountQuantity ?? d.quantity ?? '1';
-              final desc = _itemDescription(d);
-              final sub = _itemSubline(d);
-              final price = _formatCurrency(d.mountPrice ?? d.price);
+            ...details.expand(getSaleItemDisplayLines).map((line) {
+              final qty = line.quantity;
+              final desc = line.label;
+              final sub = line.sublabel;
+              final price = _formatCurrency(line.price);
 
               return pw.Padding(
                 padding: const pw.EdgeInsets.symmetric(vertical: 2),
@@ -396,11 +361,10 @@ class ReceiptPdfService {
     );
 
     final Uint8List bytes = await pdf.save();
-    final blob = html.Blob([bytes], 'application/pdf');
-    final url = html.Url.createObjectUrlFromBlob(blob);
-    html.AnchorElement(href: url)
-      ..setAttribute('download', 'recibo_${sale.folioSale ?? 'venta'}.pdf')
-      ..click();
-    html.Url.revokeObjectUrl(url);
+    downloadBytes(
+      bytes: bytes,
+      filename: 'recibo_${sale.folioSale ?? 'venta'}.pdf',
+      mimeType: 'application/pdf',
+    );
   }
 }

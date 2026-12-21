@@ -1,526 +1,261 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:oftal_web/core/theme/app_colors.dart';
-import 'package:oftal_web/features/sales_history/viewmodels/sales_history_provider.dart';
-import 'package:oftal_web/features/sales_history/views/widgets/register_payment_dialog.dart';
-import 'package:oftal_web/features/sales_history/views/widgets/sales_history_actions.dart';
+import 'package:oftal_web/core/theme/theme.dart';
+import 'package:oftal_web/features/sales_history/views/dialogs/sale_status.dart';
 import 'package:oftal_web/shared/extensions/extensions.dart';
 import 'package:oftal_web/shared/models/shared_models.dart';
+import 'package:oftal_web/shared/ui/ui.dart';
+import 'package:shadcn_ui/shadcn_ui.dart';
 
-/// Highly optimized sale history tile for Flutter Web:
-/// - Uses [RepaintBoundary] to isolate paint and hover states.
-/// - Uses lightweight [FractionallySizedBox] instead of Material [LinearProgressIndicator]
-///   to avoid unnecessary AnimationControllers and Theme lookups.
-/// - Web mouse cursor & hover states.
-/// - Quick click-to-copy for Folio.
-class SaleHistoryTile extends ConsumerWidget {
+/// Fila del historial: la estructura del Flutter anterior (ícono de estado, folio ·
+/// sucursal · estado, paciente, fecha · vendedor · descuento, avance del pago y total)
+/// con los badges del diseño nuevo (= `sales-history.page.html` de Angular).
+/// ≥900 px muestra la barra de avance; más angosto, "Abonó"/"Debe" pasan a badges.
+class SaleHistoryTile extends StatefulWidget {
   const SaleHistoryTile({
     super.key,
     required this.sale,
-    required this.changeDateEnabled,
-    this.showProgressBar = true,
+    required this.onDetails,
+    required this.onPay,
+    required this.menu,
+    this.first = false,
   });
 
   final SalesModel sale;
-  final bool changeDateEnabled;
-  final bool showProgressBar;
+  final VoidCallback onDetails;
+  final VoidCallback onPay;
+  final List<RowMenuItem> menu;
+
+  /// La primera fila no lleva borde arriba.
+  final bool first;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final notifier = ref.read(salesHistoryProvider.notifier);
-    final isPaid = (sale.rest ?? 0) == 0;
-    final hasDiscount = (sale.discount ?? 0) > 0;
-    final total = sale.totalWithDiscount ?? sale.total ?? 0.0;
-    final account = sale.account ?? 0.0;
-    final rest = sale.rest ?? 0.0;
+  State<SaleHistoryTile> createState() => _SaleHistoryTileState();
+}
 
-    return RepaintBoundary(
-      child: Material(
-        color: isPaid
-            ? Colors.transparent
-            : AppColors.warningBg.withValues(alpha: 0.12),
-        child: InkWell(
-          hoverColor: AppColors.zinc100.withValues(alpha: 0.6),
-          onDoubleTap: () => notifier.selectSaleForDetails(sale),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-            child: Row(
-              spacing: 14,
-              children: [
-                // ─ 1. Ícono de estado ──────────────────────────────
-                _StatusIcon(isPaid: isPaid),
+class _SaleHistoryTileState extends State<SaleHistoryTile> {
+  bool _hover = false;
 
-                // ─ 2. Info Central (Eyebrow + Paciente + Metadatos) ─
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    spacing: 4,
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final s = widget.sale;
+    final width = MediaQuery.sizeOf(context).width;
+    final showIcon = width >= 640;
+    final showProgress = width >= 900;
+    final status = saleStatus(s);
+    final total = s.totalWithDiscount ?? s.total ?? 0;
+    final account = s.account ?? 0;
+    final rest = s.rest ?? 0;
+    final discount = s.discount ?? 0;
+    final totalText = Text(
+      total.toCurrency(),
+      style: AppText.body.copyWith(fontSize: 15, fontWeight: FontWeight.w700, color: c.foreground),
+    );
+    final payButton = ShadButton.outline(
+      height: 26,
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      onPressed: widget.onPay,
+      leading: const Icon(LucideIcons.plus, size: 13),
+      child: const Text('Abonar', style: TextStyle(fontSize: 12)),
+    );
+
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hover = true),
+      onExit: (_) => setState(() => _hover = false),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: AppSpace.s4, vertical: 12),
+        decoration: BoxDecoration(
+          color: _hover ? c.subtle : null,
+          border: widget.first ? null : Border(top: BorderSide(color: c.border)),
+        ),
+        child: Row(
+          spacing: 14,
+          children: [
+            if (showIcon) _StatusIcon(tone: status.tone, icon: status.icon),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: 6,
+                children: [
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
                     children: [
-                      // Eyebrow: Folio (Copiable al clic) + Sucursal + Estado
-                      Row(
-                        spacing: 6,
-                        children: [
-                          _FolioChip(folio: sale.folioSale),
-                          const Text(
-                            '•',
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: AppColors.zinc300,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          _BranchBadge(branch: sale.branch ?? '—'),
-                          const Text(
-                            '•',
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: AppColors.zinc300,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          _StatusBadge(isPaid: isPaid),
-                        ],
+                      _FolioBadge(folio: s.folioSale ?? ''),
+                      AppBadge(
+                        (s.branch ?? '').isEmpty ? '—' : s.branch!,
+                        tone: BadgeTone.outline,
+                        icon: LucideIcons.mapPin,
                       ),
-
-                      // Paciente (nombre amplio y destacado con ellipsis seguro)
-                      Text(
-                        sale.patient ?? '—',
-                        style: const TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.zinc900,
-                        ),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-
-                      // Metadatos: Fecha • Vendedor • Descuento • (Fallback de saldos si compacto)
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 4,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            spacing: 4,
-                            children: [
-                              const Icon(
-                                Icons.calendar_today_outlined,
-                                size: 12,
-                                color: AppColors.zinc400,
-                              ),
-                              Text(
-                                sale.date ?? '—',
-                                style: const TextStyle(
-                                  fontSize: 11,
-                                  color: AppColors.zinc600,
-                                  fontWeight: FontWeight.w500,
-                                ),
-                              ),
-                            ],
-                          ),
-                          const Text(
-                            '•',
-                            style: TextStyle(
-                              color: AppColors.zinc300,
-                              fontSize: 11,
-                            ),
-                          ),
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            spacing: 4,
-                            children: [
-                              const Icon(
-                                Icons.person_outline_rounded,
-                                size: 13,
-                                color: AppColors.zinc400,
-                              ),
-                              Text(
-                                'Vend: ${sale.authorName ?? '—'}',
-                                style: const TextStyle(
-                                  fontSize: 11,
-                                  color: AppColors.zinc600,
-                                  fontWeight: FontWeight.w500,
-                                ),
-                              ),
-                            ],
-                          ),
-                          if (hasDiscount) ...[
-                            const Text(
-                              '•',
-                              style: TextStyle(
-                                color: AppColors.zinc300,
-                                fontSize: 11,
-                              ),
-                            ),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 6,
-                                vertical: 1,
-                              ),
-                              decoration: BoxDecoration(
-                                color: AppColors.violetBgLight,
-                                borderRadius: BorderRadius.circular(4),
-                                border: Border.all(
-                                  color: AppColors.indigoBorder.withValues(
-                                    alpha: 0.5,
-                                  ),
-                                ),
-                              ),
-                              child: Text(
-                                'Desc: -${sale.discount!.toCurrency()}',
-                                style: const TextStyle(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w600,
-                                  color: AppColors.indigo,
-                                ),
-                              ),
-                            ),
-                          ],
-                          if (!showProgressBar) ...[
-                            const Text(
-                              '•',
-                              style: TextStyle(
-                                color: AppColors.zinc300,
-                                fontSize: 11,
-                              ),
-                            ),
-                            Text(
-                              isPaid
-                                  ? 'Abonado: ${account.toCurrency()}'
-                                  : 'Abonó: ${account.toCurrency()} (Debe: ${rest.toCurrency()})',
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
-                                color: isPaid
-                                    ? AppColors.successDark
-                                    : AppColors.error,
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
+                      AppBadge(status.label, tone: status.tone, icon: status.icon),
                     ],
                   ),
-                ),
-
-                // ─ 3. Barra Visual de Avance de Pago (Ultra ligera para Web) ──
-                if (showProgressBar)
-                  _PaymentProgressBar(
-                    isPaid: isPaid,
-                    total: total,
-                    account: account,
-                    rest: rest,
+                  Text(
+                    (s.patient ?? '').isEmpty ? '—' : s.patient!,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppText.body.copyWith(fontWeight: FontWeight.w600, color: c.foreground),
                   ),
-
-                // ─ 4. Monto Total y Botón Directo ─────────────────
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  spacing: 4,
-                  children: [
-                    Text(
-                      total.toCurrency(),
-                      style: const TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.zinc900,
-                        letterSpacing: -0.2,
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    children: [
+                      AppBadge(ddmmyyyy(s.updatedDate), label: 'Fecha', icon: LucideIcons.calendar),
+                      AppBadge(
+                        (s.authorName ?? '').isEmpty ? '—' : s.authorName!,
+                        label: 'Vendedor',
+                        icon: LucideIcons.user,
                       ),
+                      if (discount > 0)
+                        AppBadge(
+                          '-${discount.toCurrency()}',
+                          label: 'Descuento',
+                          tone: BadgeTone.primary,
+                          icon: LucideIcons.tag,
+                        ),
+                      if (!showProgress) ...[
+                        AppBadge(account.toCurrency(), label: 'Abonó', tone: BadgeTone.success),
+                        if (rest > 0) AppBadge(rest.toCurrency(), label: 'Debe', tone: BadgeTone.warning),
+                      ],
+                    ],
+                  ),
+                  // Celular: total y "Abonar" en su propia línea, así los badges usan todo el ancho.
+                  if (!showIcon)
+                    Row(
+                      children: [
+                        totalText,
+                        const Spacer(),
+                        if (rest > 0) payButton,
+                      ],
                     ),
-                    if (!isPaid)
-                      InkWell(
-                        onTap: () =>
-                            RegisterPaymentDialog().show(context, ref, sale),
-                        borderRadius: BorderRadius.circular(6),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 3,
-                          ),
-                          decoration: BoxDecoration(
-                            color: AppColors.warningBg,
-                            borderRadius: BorderRadius.circular(6),
-                            border: Border.all(
-                              color: AppColors.warningDark.withValues(
-                                alpha: 0.3,
-                              ),
-                            ),
-                          ),
-                          child: const Row(
-                            mainAxisSize: MainAxisSize.min,
-                            spacing: 3,
-                            children: [
-                              Icon(
-                                Icons.add_rounded,
-                                size: 13,
-                                color: AppColors.warningDark,
-                              ),
-                              Text(
-                                'Abonar',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w700,
-                                  color: AppColors.warningDark,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      )
-                    else
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: AppColors.successBg,
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                        child: const Text(
-                          'Liquidada',
-                          style: TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.successDark,
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-
-                // ─ 5. Acciones secundarias (3 puntos) ───────────────
-                SalesHistoryActions(
-                  sale: sale,
-                  changeDateEnabled: changeDateEnabled,
-                  onViewDetails: () => notifier.selectSaleForDetails(sale),
-                  onPrintSale: () async {
-                    notifier.selectSaleForDetails(sale);
-                    await notifier.getSalesDetails();
-                    await notifier.generatePdf(sale);
-                  },
-                  onDeleteSale: () => notifier.deleteSale(sale),
-                  onFinalizeSale: () => notifier.finalizeSale(sale),
-                  onRegisterPayment: () =>
-                      RegisterPaymentDialog().show(context, ref, sale),
-                  onChangeDate: (date) => notifier.updateSaleDate(sale, date),
-                ),
+                ],
+              ),
+            ),
+            if (showProgress) _PaymentProgress(total: total, account: account, rest: rest),
+            if (showIcon)
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                mainAxisSize: MainAxisSize.min,
+                spacing: 6,
+                children: [totalText, if (rest > 0) payButton],
+              ),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (showIcon)
+                  ShadIconButton.ghost(
+                    width: 32,
+                    height: 32,
+                    onPressed: widget.onDetails,
+                    icon: Icon(LucideIcons.eye, size: 16, color: c.mutedForeground),
+                  ),
+                RowMenu(items: widget.menu),
               ],
             ),
-          ),
+          ],
         ),
       ),
     );
   }
 }
 
-/// Status icon with const decoration
 class _StatusIcon extends StatelessWidget {
-  const _StatusIcon({required this.isPaid});
-  final bool isPaid;
+  const _StatusIcon({required this.tone, required this.icon});
+  final BadgeTone tone;
+  final IconData icon;
 
   @override
   Widget build(BuildContext context) {
+    final (bg, fg) = badgeColors(context, tone);
     return Container(
       width: 38,
       height: 38,
-      decoration: BoxDecoration(
-        color: isPaid ? AppColors.successBg : AppColors.warningBg,
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: Icon(
-        isPaid
-            ? Icons.check_circle_outline_rounded
-            : Icons.schedule_rounded,
-        size: 18,
-        color: isPaid ? AppColors.successDark : AppColors.warningDark,
-      ),
+      decoration: BoxDecoration(color: bg, borderRadius: AppRadius.md),
+      child: Icon(icon, size: 18, color: fg),
     );
   }
 }
 
-/// Folio chip with one-click copy support for web users
-class _FolioChip extends StatelessWidget {
-  const _FolioChip({required this.folio});
-  final String? folio;
+/// Folio en badge; un clic lo copia al portapapeles.
+class _FolioBadge extends StatelessWidget {
+  const _FolioBadge({required this.folio});
+  final String folio;
 
   @override
   Widget build(BuildContext context) {
-    final text = '#${folio ?? '—'}';
+    final badge = AppBadge(folio.isEmpty ? '—' : folio, label: 'Folio', icon: LucideIcons.hash);
+    if (folio.isEmpty) return badge;
     return Tooltip(
-      message: 'Clic para copiar folio',
+      message: 'Clic para copiar el folio',
       waitDuration: const Duration(milliseconds: 500),
-      child: InkWell(
-        onTap: () {
-          if (folio != null && folio!.isNotEmpty) {
-            Clipboard.setData(ClipboardData(text: folio!));
-            ScaffoldMessenger.of(context).clearSnackBars();
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text('Folio $folio copiado al portapapeles'),
-                duration: const Duration(seconds: 1),
-                behavior: SnackBarBehavior.floating,
-                width: 280,
-              ),
-            );
-          }
-        },
-        borderRadius: BorderRadius.circular(4),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 1),
-          child: Text(
-            text,
-            style: const TextStyle(
-              fontFamily: 'monospace',
-              fontSize: 11,
-              fontWeight: FontWeight.w700,
-              color: AppColors.zinc500,
-            ),
-          ),
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(
+          onTap: () async {
+            await Clipboard.setData(ClipboardData(text: folio));
+            if (context.mounted) showToast(context, tone: ToastTone.success, title: 'Folio $folio copiado');
+          },
+          child: badge,
         ),
       ),
     );
   }
 }
 
-class _BranchBadge extends StatelessWidget {
-  const _BranchBadge({required this.branch});
-  final String branch;
-
-  @override
-  Widget build(BuildContext context) {
-    final isOftalvision = branch.toUpperCase().contains('OFTALVISION');
-    final bg = isOftalvision ? AppColors.blueBg : AppColors.successBgLight;
-    final fg = isOftalvision ? AppColors.blueDark : AppColors.successDark;
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(4),
-      ),
-      child: Text(
-        branch,
-        style: TextStyle(
-          fontSize: 10,
-          fontWeight: FontWeight.w600,
-          color: fg,
-        ),
-      ),
-    );
-  }
-}
-
-class _StatusBadge extends StatelessWidget {
-  const _StatusBadge({required this.isPaid});
-  final bool isPaid;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-      decoration: BoxDecoration(
-        color: isPaid ? AppColors.successBg : AppColors.warningBg,
-        borderRadius: BorderRadius.circular(4),
-      ),
-      child: Text(
-        isPaid ? 'Pagada' : 'Pendiente',
-        style: TextStyle(
-          fontSize: 10,
-          fontWeight: FontWeight.w600,
-          color: isPaid ? AppColors.successDark : AppColors.warningDark,
-        ),
-      ),
-    );
-  }
-}
-
-/// Ultra-lightweight progress bar using [FractionallySizedBox]
-/// Avoids heavy Material [LinearProgressIndicator] AnimationControllers
-class _PaymentProgressBar extends StatelessWidget {
-  const _PaymentProgressBar({
-    required this.isPaid,
-    required this.total,
-    required this.account,
-    required this.rest,
-  });
-
-  final bool isPaid;
+/// "Abonó S/ x · 80%", barra y "Resta S/ y" o "Liquidada".
+class _PaymentProgress extends StatelessWidget {
+  const _PaymentProgress({required this.total, required this.account, required this.rest});
   final double total;
   final double account;
   final double rest;
 
   @override
   Widget build(BuildContext context) {
+    final c = context.colors;
+    final paid = rest <= 0;
     final percent = total > 0 ? (account / total).clamp(0.0, 1.0) : 1.0;
-    final percentInt = (percent * 100).round();
-
+    final caption = AppText.caption.copyWith(color: c.mutedForeground);
     return SizedBox(
-      width: 155,
+      width: 168,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisAlignment: MainAxisAlignment.center,
-        spacing: 3,
+        mainAxisSize: MainAxisSize.min,
+        spacing: 4,
         children: [
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
+              Text('Abonó ${account.toCurrency()}', style: caption),
               Text(
-                'Abonó: ${account.toCurrency()}',
-                style: const TextStyle(
-                  fontSize: 11,
-                  color: AppColors.zinc600,
+                '${(percent * 100).round()}%',
+                style: caption.copyWith(
                   fontWeight: FontWeight.w600,
-                ),
-              ),
-              Text(
-                '$percentInt%',
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                  color: isPaid ? AppColors.successDark : AppColors.warningDark,
+                  color: paid ? c.successSubtleForeground : c.warningSubtleForeground,
                 ),
               ),
             ],
           ),
-          // Lightweight custom progress track
           Container(
             height: 5,
-            width: double.infinity,
-            decoration: BoxDecoration(
-              color: AppColors.zinc200,
-              borderRadius: BorderRadius.circular(99),
-            ),
+            decoration: BoxDecoration(color: c.muted, borderRadius: AppRadius.full),
             child: FractionallySizedBox(
               alignment: Alignment.centerLeft,
               widthFactor: percent,
               child: Container(
                 decoration: BoxDecoration(
-                  color: isPaid ? AppColors.success : AppColors.warning,
-                  borderRadius: BorderRadius.circular(99),
+                  color: paid ? c.success : c.warning,
+                  borderRadius: AppRadius.full,
                 ),
               ),
             ),
           ),
-          if (!isPaid)
-            Text(
-              'Resta: ${rest.toCurrency()}',
-              style: const TextStyle(
-                fontSize: 10,
-                fontWeight: FontWeight.w700,
-                color: AppColors.error,
-              ),
-            )
-          else
-            const Text(
-              'Liquidada',
-              style: TextStyle(
-                fontSize: 10,
-                fontWeight: FontWeight.w600,
-                color: AppColors.successDark,
-              ),
+          Text(
+            paid ? 'Liquidada' : 'Resta ${rest.toCurrency()}',
+            style: caption.copyWith(
+              fontWeight: FontWeight.w600,
+              color: paid ? c.successSubtleForeground : c.warningSubtleForeground,
             ),
+          ),
         ],
       ),
     );

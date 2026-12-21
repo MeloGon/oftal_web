@@ -32,19 +32,9 @@ class MountRepositoryImpl implements MountRepository {
   }
 
   @override
-  Future<Either<Failure, MountModel>> getMountById(int id) async {
+  Future<Either<Failure, MountModel>> insertMount(MountModel mount) async {
     try {
-      return Right(await _dataSource.getMountById(id));
-    } catch (e) {
-      return Left(Failure.server(e.toString()));
-    }
-  }
-
-  @override
-  Future<Either<Failure, Unit>> insertMount(MountModel mount) async {
-    try {
-      await _dataSource.insertMount(mount);
-      return const Right(unit);
+      return Right(await _dataSource.insertMount(mount));
     } catch (e) {
       return Left(Failure.server(e.toString()));
     }
@@ -61,33 +51,59 @@ class MountRepositoryImpl implements MountRepository {
   }
 
   @override
-  Future<Either<Failure, Unit>> deleteMount(int id) async {
+  Future<Either<Failure, String>> deleteMount(String id) async {
     try {
-      await _dataSource.deleteMount(id);
-      return const Right(unit);
+      return Right(await _dataSource.deleteMount(id));
     } catch (e) {
       return Left(Failure.server(e.toString()));
     }
   }
 
   @override
-  Future<Either<Failure, Unit>> decrementStock(
-    int id,
-    int currentStock,
-  ) async {
-    try {
-      await _dataSource.decrementStock(id, currentStock);
-      return const Right(unit);
-    } catch (e) {
-      return Left(Failure.server(e.toString()));
-    }
-  }
-
-  @override
-  Future<Either<Failure, Unit>> incrementStock(int id) async {
+  Future<Either<Failure, Unit>> incrementStock(String id) async {
     try {
       await _dataSource.incrementStock(id);
       return const Right(unit);
+    } catch (e) {
+      return Left(Failure.server(e.toString()));
+    }
+  }
+
+  @override
+  Future<Either<Failure, ({List<MountModel> items, int total})>> searchForSale({
+    String query = '',
+    String? branch,
+    int page = 1,
+    int pageSize = 10,
+  }) async {
+    try {
+      return Right(
+        await _dataSource.searchForSale(query: query, branch: branch, page: page, pageSize: pageSize),
+      );
+    } catch (e) {
+      return Left(Failure.server(e.toString()));
+    }
+  }
+
+  @override
+  Future<Either<Failure, ({List<MountModel> items, int total})>> listInventory({
+    String query = '',
+    String? branch,
+    String stock = 'all',
+    int page = 1,
+    int pageSize = 25,
+  }) async {
+    try {
+      return Right(await _dataSource.listInventory(query: query, branch: branch, stock: stock, page: page, pageSize: pageSize));
+    } catch (e) {
+      return Left(Failure.server(e.toString()));
+    }
+  }
+
+  @override
+  Future<Either<Failure, ({int all, int low, int out})>> countByStock({String query = '', String? branch}) async {
+    try {
+      return Right(await _dataSource.countByStock(query: query, branch: branch));
     } catch (e) {
       return Left(Failure.server(e.toString()));
     }

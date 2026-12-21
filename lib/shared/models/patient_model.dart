@@ -1,52 +1,67 @@
 import 'package:freezed_annotation/freezed_annotation.dart';
+import 'package:oftal_web/shared/utils/db_date.dart';
 
 part 'patient_model.freezed.dart';
 part 'patient_model.g.dart';
 
+/// Columnas que se piden de `pacientes` (dev). El id se pide como texto: en web un
+/// bigint grande llega como número de JavaScript y pierde dígitos.
+const patientColumns =
+    'id:id::text, nombre, sucursal, telefono, telefono_secundario, genero, '
+    'observaciones, fecha_registro, fecha_nacimiento';
+
 @freezed
 @JsonSerializable()
 class PatientModel with _$PatientModel {
-  @JsonKey(name: 'ID PACIENTE', includeFromJson: true, includeToJson: true)
-  final int id;
-  @JsonKey(name: 'SUCURSAL', includeFromJson: true, includeToJson: true)
+  // Lo asigna la secuencia de la DB: nunca se manda al insertar.
+  @JsonKey(name: 'id', includeFromJson: true, includeToJson: false)
+  final String id;
+  @JsonKey(name: 'sucursal', defaultValue: '')
   final String branch;
+  // `date` con valor por defecto en la DB: solo se lee.
   @JsonKey(
-    name: 'FECHA DE REGISTRO',
+    name: 'fecha_registro',
     includeFromJson: true,
-    includeToJson: true,
+    includeToJson: false,
+    fromJson: dbDateFromJson,
   )
   final String registerDate;
-  @JsonKey(name: 'NOMBRE COMPLETO', includeFromJson: true, includeToJson: true)
+  @JsonKey(name: 'nombre', defaultValue: '')
   final String name;
   @JsonKey(
-    name: 'FECHA DE NACIMIENTO',
+    name: 'fecha_nacimiento',
     includeFromJson: true,
     includeToJson: true,
+    fromJson: dbDateFromJson,
+    toJson: dbDateToJson,
   )
   final String birthDate;
-  @JsonKey(name: 'TELEFONO CEL', includeFromJson: true, includeToJson: true)
+  @JsonKey(name: 'telefono', defaultValue: '')
   final String phone;
-  @JsonKey(name: 'OBSERVACIONES', includeFromJson: true, includeToJson: true)
-  final String observations;
-  @JsonKey(name: 'GENERO', includeFromJson: true, includeToJson: true)
-  final String gender;
   @JsonKey(
-    name: 'fecha_registro_actualizada',
-    includeFromJson: true,
-    includeToJson: true,
+    name: 'telefono_secundario',
+    defaultValue: '',
   )
-  final String updatedRegisterDate;
+  final String secondaryPhone;
+  @JsonKey(name: 'observaciones', defaultValue: '')
+  final String observations;
+  @JsonKey(
+    name: 'genero',
+    defaultValue: '',
+    toJson: _genderToJson,
+  )
+  final String gender;
 
   PatientModel({
-    required this.id,
+    this.id = '',
     required this.branch,
-    required this.registerDate,
+    this.registerDate = '',
     required this.name,
     required this.birthDate,
     required this.phone,
+    this.secondaryPhone = '',
     required this.observations,
     required this.gender,
-    required this.updatedRegisterDate,
   });
 
   factory PatientModel.fromJson(Map<String, Object?> json) =>
@@ -54,3 +69,6 @@ class PatientModel with _$PatientModel {
 
   Map<String, dynamic> toJson() => _$PatientModelToJson(this);
 }
+
+// La DB solo acepta Masculino/Femenino/Otro o NULL: "" se guarda como NULL.
+String? _genderToJson(String value) => value.isEmpty ? null : value;

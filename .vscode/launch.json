@@ -1,0 +1,15 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "oftal dev (optinova-db)",
+      "request": "launch",
+      "type": "dart",
+      "deviceId": "chrome",
+      "toolArgs": [
+        "--dart-define-from-file=env/dev.json",
+        "--no-web-resources-cdn"
+      ]
+    }
+  ]
+}

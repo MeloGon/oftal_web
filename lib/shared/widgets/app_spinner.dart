@@ -1,16 +1,17 @@
 import 'package:flutter/material.dart';
-import 'package:oftal_web/core/theme/app_colors.dart';
+import 'package:oftal_web/core/theme/theme.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
 class AppSpinner extends StatefulWidget {
   const AppSpinner({
     super.key,
     this.size = 20,
-    this.color = AppColors.primary,
+    this.color,
   });
 
   final double size;
-  final Color color;
+  /// Por defecto, el primario del tema.
+  final Color? color;
 
   @override
   State<AppSpinner> createState() => _AppSpinnerState();
@@ -42,7 +43,7 @@ class _AppSpinnerState extends State<AppSpinner>
       child: Icon(
         LucideIcons.loaderCircle,
         size: widget.size,
-        color: widget.color,
+        color: widget.color ?? context.colors.primary,
       ),
     );
   }

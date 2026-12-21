@@ -56,3 +56,6 @@ app.*.map.json
 linux/
 macos/
 windows/
+# Claves de Supabase por ambiente (ver env/dev.example.json)
+env/*.json
+!env/*.example.json

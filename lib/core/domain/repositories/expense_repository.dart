@@ -14,6 +14,12 @@ abstract class ExpenseRepository {
     String from,
     String to,
   );
+  Future<Either<Failure, ({List<ExpenseModel> items, int total})>> searchTable({
+    String query = '',
+    String? branch,
+    int page = 1,
+    int pageSize = 25,
+  });
   Future<Either<Failure, Unit>> insertExpense(ExpenseModel expense);
   Future<Either<Failure, Unit>> updateExpense(ExpenseModel expense);
   Future<Either<Failure, Unit>> deleteExpense(String id);

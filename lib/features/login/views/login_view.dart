@@ -5,7 +5,7 @@ import 'package:oftal_web/core/constants/app_strings.dart';
 import 'package:oftal_web/core/enums/enums.dart';
 import 'package:oftal_web/features/login/viewmodels/login_provider.dart';
 import 'package:oftal_web/shared/models/snackbar_config_model.dart';
-import 'package:oftal_web/core/theme/app_colors.dart';
+import 'package:oftal_web/core/theme/theme.dart';
 import 'package:oftal_web/shared/widgets/widgets.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
@@ -34,147 +34,103 @@ class _LoginViewState extends ConsumerState<LoginView> {
       }
     });
 
-    return Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(horizontal: 40, vertical: 48),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 360),
-          child: ShadForm(
-            key: _formKey,
-            autovalidateMode: ShadAutovalidateMode.onUserInteraction,
-            child: Column(
+    final c = context.colors;
+    void submit() => loginNotifier.onFormSubmit(
+      isValid: _formKey.currentState?.validate() ?? false,
+    );
+
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 380),
+      child: ShadForm(
+        key: _formKey,
+        autovalidateMode: ShadAutovalidateMode.onUserInteraction,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: AppSpace.s5,
+          children: [
+            // ─── Encabezado ──────────────────────────────
+            Column(
               crossAxisAlignment: CrossAxisAlignment.start,
-              spacing: 24,
               children: [
-                // ─── Header ──────────────────────────────────
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  spacing: 6,
-                  children: [
-                    Row(
-                      spacing: 8,
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(7),
-                          decoration: BoxDecoration(
-                            color: AppColors.primary.withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: const Icon(
-                            Icons.bubble_chart_outlined,
-                            color: AppColors.primary,
-                            size: 20,
-                          ),
-                        ),
-                        const Text(
-                          'OFTALWEB',
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: 1.1,
-                            color: AppColors.zinc900,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 16),
-                    Text(
-                      AppStrings.begin,
-                      style: ShadTheme.of(context).textTheme.h2,
-                    ),
-                    Text(
-                      'Ingresa tus credenciales para continuar',
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: Colors.grey.shade500,
-                      ),
-                    ),
-                  ],
+                const BrandMark(size: 48),
+                const SizedBox(height: AppSpace.s5),
+                Text(
+                  'Inicia sesión',
+                  style: AppText.title.copyWith(color: c.foreground),
                 ),
-
-                // ─── Fields ──────────────────────────────────
-                Column(
-                  spacing: 16,
-                  children: [
-                    ShadInputFormField(
-                      label: Text(AppStrings.email),
-                      placeholder: Text(AppStrings.emailExample),
-                      controller: loginNotifier.emailController,
-                      keyboardType: TextInputType.emailAddress,
-                      onSubmitted:
-                          (_) => loginNotifier.onFormSubmit(
-                            isValid: _formKey.currentState?.validate() ?? false,
-                          ),
-                      validator: (value) {
-                        if (!EmailValidator.validate(value)) {
-                          return AppStrings.emailInvalid;
-                        }
-                        return null;
-                      },
-                    ),
-                    ShadInputFormField(
-                      obscureText: loginState.isPasswordVisible,
-                      trailing: ShadButton.ghost(
-                        width: 28,
-                        height: 28,
-                        padding: EdgeInsets.zero,
-                        onPressed: loginNotifier.togglePasswordVisibility,
-                        child: Icon(
-                          loginState.isPasswordVisible
-                              ? LucideIcons.eyeOff
-                              : LucideIcons.eye,
-                          size: 16,
-                        ),
-                      ),
-                      label: Text(AppStrings.password),
-                      placeholder: Text(AppStrings.passwordExample),
-                      controller: loginNotifier.passwordController,
-                      onSubmitted:
-                          (_) => loginNotifier.onFormSubmit(
-                            isValid: _formKey.currentState?.validate() ?? false,
-                          ),
-                      validator: (value) {
-                        if (value.isEmpty) return AppStrings.passwordRequired;
-                        if (value.length < 6) {
-                          return AppStrings.passwordMinLength;
-                        }
-                        return null;
-                      },
-                    ),
-                  ],
-                ),
-
-                // ─── Submit ──────────────────────────────────
-                SizedBox(
-                  width: double.infinity,
-                  child: ShadButton(
-                    onPressed:
-                        loginState.isLoading
-                            ? null
-                            : () => loginNotifier.onFormSubmit(
-                              isValid:
-                                  _formKey.currentState?.validate() ?? false,
-                            ),
-                    child:
-                        loginState.isLoading
-                            ? const AppSpinner(size: 16, color: Colors.white)
-                            : Text(AppStrings.loginButton),
-                  ),
-                ),
-
-                // ─── Version ─────────────────────────────────
-                Center(
-                  child: Text(
-                    'v1.0.1',
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: Colors.grey.shade400,
-                    ),
-                  ),
+                const SizedBox(height: AppSpace.s1),
+                Text(
+                  'Usa el correo que te dio tu administrador.',
+                  style: AppText.body.copyWith(color: c.mutedForeground),
                 ),
               ],
             ),
-          ),
+
+            // ─── Campos ──────────────────────────────────
+            ShadInputFormField(
+              label: const Text('Correo electrónico'),
+              placeholder: const Text('nombre@optinova.pe'),
+              leading: Icon(
+                LucideIcons.mail,
+                size: AppSizes.icon,
+                color: c.mutedForeground,
+              ),
+              controller: loginNotifier.emailController,
+              keyboardType: TextInputType.emailAddress,
+              onSubmitted: (_) => submit(),
+              validator: (value) {
+                if (!EmailValidator.validate(value)) {
+                  return AppStrings.emailInvalid;
+                }
+                return null;
+              },
+            ),
+            ShadInputFormField(
+              obscureText: loginState.isPasswordVisible,
+              leading: Icon(
+                LucideIcons.lock,
+                size: AppSizes.icon,
+                color: c.mutedForeground,
+              ),
+              trailing: ShadButton.ghost(
+                width: 26,
+                height: 26,
+                padding: EdgeInsets.zero,
+                onPressed: loginNotifier.togglePasswordVisibility,
+                child: Icon(
+                  loginState.isPasswordVisible
+                      ? LucideIcons.eye
+                      : LucideIcons.eyeOff,
+                  size: AppSizes.icon,
+                  color: c.mutedForeground,
+                ),
+              ),
+              label: const Text('Contraseña'),
+              controller: loginNotifier.passwordController,
+              onSubmitted: (_) => submit(),
+              validator: (value) {
+                if (value.isEmpty) return AppStrings.passwordRequired;
+                if (value.length < 6) {
+                  return AppStrings.passwordMinLength;
+                }
+                return null;
+              },
+            ),
+
+            // ─── Ingresar ────────────────────────────────
+            ShadButton(
+              height: AppSizes.controlLg,
+              enabled: !(loginState.isLoading),
+              onPressed: loginState.isLoading ? null : submit,
+              leading: loginState.isLoading
+                  ? AppSpinner(size: 16, color: c.primaryForeground)
+                  : null,
+              trailing: loginState.isLoading
+                  ? null
+                  : const Icon(LucideIcons.arrowRight, size: AppSizes.icon),
+              child: Text(loginState.isLoading ? 'Ingresando…' : 'Ingresar'),
+            ),
+          ],
         ),
       ),
     );

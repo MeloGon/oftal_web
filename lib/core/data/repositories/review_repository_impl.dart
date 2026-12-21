@@ -10,10 +10,10 @@ class ReviewRepositoryImpl implements ReviewRepository {
 
   @override
   Future<Either<Failure, List<ReviewModel>>> getReviewsByPatient(
-    String patientName,
+    String patientId,
   ) async {
     try {
-      return Right(await _dataSource.getReviewsByPatient(patientName));
+      return Right(await _dataSource.getReviewsByPatient(patientId));
     } catch (e) {
       return Left(Failure.server(e.toString()));
     }
@@ -36,6 +36,16 @@ class ReviewRepositoryImpl implements ReviewRepository {
       return const Right(unit);
     } catch (e) {
       return Left(Failure.server(e.toString()));
+    }
+  }
+
+  @override
+  Future<Either<Failure, Unit>> deleteReview(String id) async {
+    try {
+      await _dataSource.deleteReview(id);
+      return const Right(unit);
+    } catch (e) {
+      return Left(Failure.server(e.toString().replaceFirst(RegExp(r'^Exception: '), '')));
     }
   }
 }

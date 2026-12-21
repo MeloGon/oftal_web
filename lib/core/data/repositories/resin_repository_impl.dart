@@ -32,10 +32,9 @@ class ResinRepositoryImpl implements ResinRepository {
   }
 
   @override
-  Future<Either<Failure, Unit>> insertResin(ResinModel resin) async {
+  Future<Either<Failure, ResinModel>> insertResin(ResinModel resin) async {
     try {
-      await _dataSource.insertResin(resin);
-      return const Right(unit);
+      return Right(await _dataSource.insertResin(resin));
     } catch (e) {
       return Left(Failure.server(e.toString()));
     }
@@ -52,10 +51,45 @@ class ResinRepositoryImpl implements ResinRepository {
   }
 
   @override
-  Future<Either<Failure, Unit>> deleteResin(int id) async {
+  Future<Either<Failure, String>> deleteResin(int id) async {
     try {
-      await _dataSource.deleteResin(id);
-      return const Right(unit);
+      return Right(await _dataSource.deleteResin(id));
+    } catch (e) {
+      return Left(Failure.server(e.toString()));
+    }
+  }
+
+  @override
+  Future<Either<Failure, ({List<ResinModel> items, int total})>> searchPage({
+    String query = '',
+    int page = 1,
+    int pageSize = 10,
+  }) async {
+    try {
+      return Right(await _dataSource.searchPage(query: query, page: page, pageSize: pageSize));
+    } catch (e) {
+      return Left(Failure.server(e.toString()));
+    }
+  }
+
+  @override
+  Future<Either<Failure, ({List<ResinModel> items, int total})>> listInventory({
+    String query = '',
+    String stock = 'all',
+    int page = 1,
+    int pageSize = 25,
+  }) async {
+    try {
+      return Right(await _dataSource.listInventory(query: query, stock: stock, page: page, pageSize: pageSize));
+    } catch (e) {
+      return Left(Failure.server(e.toString()));
+    }
+  }
+
+  @override
+  Future<Either<Failure, ({int all, int low, int out})>> countByStock({String query = ''}) async {
+    try {
+      return Right(await _dataSource.countByStock(query: query));
     } catch (e) {
       return Left(Failure.server(e.toString()));
     }

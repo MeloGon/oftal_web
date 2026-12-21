@@ -19,12 +19,12 @@ class AuditLogModel {
 
   factory AuditLogModel.fromJson(Map<String, dynamic> json) {
     return AuditLogModel(
-      id: json['id'] as String,
+      id: '${json['id']}',
       action: json['action'] as String,
       entity: json['entity'] as String,
-      entityId: json['entity_id'] as String,
-      userEmail: json['user_email'] as String,
-      detail: Map<String, dynamic>.from(json['detail'] as Map),
+      entityId: '${json['entity_id'] ?? ''}',
+      userEmail: json['user_email'] as String? ?? '',
+      detail: Map<String, dynamic>.from(json['detail'] as Map? ?? const {}),
       createdAt: DateTime.parse(json['created_at'] as String).toLocal(),
     );
   }

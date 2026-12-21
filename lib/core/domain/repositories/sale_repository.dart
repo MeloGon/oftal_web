@@ -7,8 +7,7 @@ abstract class SaleRepository {
     String from,
     String to,
   );
-  Future<Either<Failure, ({List<SalesModel> items, bool hasMore})>>
-  getSalesPage({
+  Future<Either<Failure, ({List<SalesModel> items, bool hasMore})>> getSalesPage({
     String? filter,
     String? query,
     bool isDate = false,
@@ -23,29 +22,52 @@ abstract class SaleRepository {
   Future<Either<Failure, int>> countSalesToday({required String authorName});
   Future<Either<Failure, int>> countPatientsByBranch({required String branch});
   Future<Either<Failure, List<SalesDetailsModel>>> getSaleDetails(
-    String folioSale,
+    String saleId,
   );
-  Future<Either<Failure, Unit>> insertSalesDetails(
-    List<SalesDetailsModel> items,
-  );
-  Future<Either<Failure, Unit>> insertShortSale(SalesModel sale);
-  Future<Either<Failure, Unit>> deleteSale(String folioSale);
-  Future<Either<Failure, Unit>> updateShortSale(SalesModel sale);
+
+  /// Crea venta + líneas + stock + pago inicial en una transacción (`create_sale`).
+  /// Devuelve la venta con el id y folio que asignó la DB.
+  Future<Either<Failure, SalesModel>> createSale({
+    required SalesModel sale,
+    required List<SalesDetailsModel> items,
+    String? discountReason,
+    String? paymentMethod,
+  });
+
+  /// Elimina la venta en una transacción del servidor (Edge Function `delete-sale`).
+  /// Supervisor+ directo; un vendedor manda las credenciales de un supervisor.
+  Future<Either<Failure, Unit>> deleteSale(
+    String saleId, {
+    String? supervisorEmail,
+    String? supervisorPassword,
+  });
+
+  /// Vendedores con ventas en la empresa (para el filtro de Historial).
+  Future<Either<Failure, List<({String name, int salesCount})>>> listSellers();
   Future<Either<Failure, List<String>>> getSalesDatesInRange({
     required String branch,
     required String from,
     required String to,
   });
-  Future<Either<Failure, Unit>> updateAccountPayment(
-    String idRemision,
-    double newAccount,
-    double newRest,
-    String fechaPago,
-  );
-  Future<Either<Failure, Unit>> updateSaleDate(
-    String folioSale,
-    String fecha,
-    String fechaActualizada,
-    String idRemision,
-  );
+  Future<Either<Failure, Unit>> updateSaleDate(String saleId, String date);
+  Future<Either<Failure, ({List<SalesModel> items, int total})>> searchTable({
+    String query = '',
+    String? branch,
+    String? seller,
+    String? date,
+    String status = 'all',
+    int page = 1,
+    int pageSize = 25,
+  });
+  Future<Either<Failure, ({int all, int balance, int paid})>> countByStatus({
+    String query = '',
+    String? branch,
+    String? seller,
+    String? date,
+  });
+  Future<Either<Failure, ({List<SalesModel> items, int total})>> getSalesByPatient(
+    String patientId, {
+    int page = 1,
+    int pageSize = 10,
+  });
 }

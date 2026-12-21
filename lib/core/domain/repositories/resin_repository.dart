@@ -8,7 +8,19 @@ abstract class ResinRepository {
     required int offset,
     required int limit,
   });
-  Future<Either<Failure, Unit>> insertResin(ResinModel resin);
+  Future<Either<Failure, ResinModel>> insertResin(ResinModel resin);
   Future<Either<Failure, Unit>> updateResin(ResinModel resin);
-  Future<Either<Failure, Unit>> deleteResin(int id);
+  Future<Either<Failure, String>> deleteResin(int id);
+  Future<Either<Failure, ({List<ResinModel> items, int total})>> listInventory({
+    String query = '',
+    String stock = 'all',
+    int page = 1,
+    int pageSize = 25,
+  });
+  Future<Either<Failure, ({int all, int low, int out})>> countByStock({String query = ''});
+  Future<Either<Failure, ({List<ResinModel> items, int total})>> searchPage({
+    String query = '',
+    int page = 1,
+    int pageSize = 10,
+  });
 }

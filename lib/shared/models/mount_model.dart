@@ -3,34 +3,38 @@ import 'package:freezed_annotation/freezed_annotation.dart';
 part 'mount_model.freezed.dart';
 part 'mount_model.g.dart';
 
+/// Columnas que se piden de `armazones` (dev). El id como texto: los armazones viejos
+/// tienen ids de hasta 17 dígitos que en web pierden precisión como número.
+const mountColumns =
+    'id:id::text, marca, modelo, color, descripcion, precio, sucursal, '
+    'codigo_barras, existencias';
+
 @freezed
 @JsonSerializable()
 class MountModel with _$MountModel {
-  @JsonKey(name: 'ID ARMAZON', includeFromJson: true, includeToJson: true)
-  final int id;
-  @JsonKey(name: 'MARCA', includeFromJson: true, includeToJson: true)
+  // Lo asigna la secuencia de la DB: nunca se manda al insertar.
+  @JsonKey(name: 'id', includeFromJson: true, includeToJson: false)
+  final String id;
+  @JsonKey(name: 'marca', defaultValue: '')
   final String brand;
-  @JsonKey(name: 'MODELO', includeFromJson: true, includeToJson: true)
+  @JsonKey(name: 'modelo', defaultValue: '')
   final String model;
-  @JsonKey(name: 'COLOR', includeFromJson: true, includeToJson: true)
+  @JsonKey(name: 'color', defaultValue: '')
   final String color;
-  @JsonKey(name: 'DESCRIPCION', includeFromJson: true, includeToJson: true)
+  @JsonKey(name: 'descripcion', defaultValue: '')
   final String description;
-  @JsonKey(name: 'PRECIO', includeFromJson: true, includeToJson: true)
+  @JsonKey(name: 'precio', defaultValue: 0.0)
   final double price;
-  @JsonKey(
-    name: 'NOMBRE DE LA OPTICA',
-    includeFromJson: true,
-    includeToJson: true,
-  )
+  // Antes "NOMBRE DE LA OPTICA"; en dev es la sucursal del armazón.
+  @JsonKey(name: 'sucursal', defaultValue: '')
   final String opticName;
-  @JsonKey(name: 'CODIGO DE BARRAS', includeFromJson: true, includeToJson: true)
+  @JsonKey(name: 'codigo_barras', defaultValue: '')
   final String barcode;
-  @JsonKey(name: 'EXISTENCIAS', includeFromJson: true, includeToJson: true)
+  @JsonKey(name: 'existencias', defaultValue: 0)
   final int stock;
 
   MountModel({
-    required this.id,
+    this.id = '',
     required this.brand,
     required this.model,
     required this.color,

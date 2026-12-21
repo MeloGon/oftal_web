@@ -42,12 +42,12 @@ class DailyPaymentModel {
     metodoPago: json['metodo_pago'] as String?,
     notas: json['notas'] as String?,
     creadoEl: json['creado_el'] as String?,
-    paciente: saleJson?['PACIENTE'] as String?,
-    folioRemision: saleJson?['FOLIO REMISION'] as String?,
-    sucursal: saleJson?['SUCURSAL'] as String?,
+    paciente: saleJson?['paciente_nombre'] as String?,
+    folioRemision: saleJson?['folio'] as String?,
+    sucursal: saleJson?['sucursal'] as String?,
     paymentType: (json['tipo_pago'] as String?) ?? 'abono_saldo',
-    totalVenta: (saleJson?['TOTAL CON DESCUENTO'] as num?)?.toDouble()
-        ?? (saleJson?['TOTAL'] as num?)?.toDouble(),
-    saldoPendiente: (saleJson?['RESTA'] as num?)?.toDouble(),
+    totalVenta: (saleJson?['total_con_descuento'] as num?)?.toDouble()
+        ?? (saleJson?['total'] as num?)?.toDouble(),
+    saldoPendiente: (saleJson?['resta'] as num?)?.toDouble(),
   );
 }

@@ -66,7 +66,7 @@ class PatientRepositoryImpl implements PatientRepository {
   }
 
   @override
-  Future<Either<Failure, Unit>> deletePatient(int id) async {
+  Future<Either<Failure, Unit>> deletePatient(String id) async {
     try {
       await _dataSource.deletePatient(id);
       return const Right(unit);
@@ -82,6 +82,82 @@ class PatientRepositoryImpl implements PatientRepository {
       return const Right(unit);
     } catch (e) {
       return Left(Failure.server(e.toString()));
+    }
+  }
+
+  /// Quita el "Exception: " que agrega `toString()` a los mensajes del servidor.
+  Failure _fail(Object e) =>
+      Failure.server(e.toString().replaceFirst(RegExp(r'^Exception: '), ''));
+
+  @override
+  Future<Either<Failure, ({List<PatientModel> items, int total})>> searchTable({
+    String query = '',
+    int page = 1,
+    int pageSize = 25,
+    bool archived = false,
+  }) async {
+    try {
+      return Right(
+        await _dataSource.searchTable(
+          query: query,
+          page: page,
+          pageSize: pageSize,
+          archived: archived,
+        ),
+      );
+    } catch (e) {
+      return Left(_fail(e));
+    }
+  }
+
+  @override
+  Future<Either<Failure, PatientLifecycleStatus>> resolveLifecycle(
+    String id,
+  ) async {
+    try {
+      return Right(await _dataSource.resolveLifecycle(id));
+    } catch (e) {
+      return Left(_fail(e));
+    }
+  }
+
+  @override
+  Future<Either<Failure, String>> applyLifecycle(
+    String id, {
+    String? supervisorEmail,
+    String? supervisorPassword,
+  }) async {
+    try {
+      return Right(
+        await _dataSource.applyLifecycle(
+          id,
+          supervisorEmail: supervisorEmail,
+          supervisorPassword: supervisorPassword,
+        ),
+      );
+    } catch (e) {
+      return Left(_fail(e));
+    }
+  }
+
+  @override
+  Future<Either<Failure, Unit>> restorePatient(String id) async {
+    try {
+      await _dataSource.restorePatient(id);
+      return const Right(unit);
+    } catch (e) {
+      return Left(_fail(e));
+    }
+  }
+
+  @override
+  Future<Either<Failure, ({PatientModel patient, bool archived})?>> getById(
+    String id,
+  ) async {
+    try {
+      return Right(await _dataSource.getById(id));
+    } catch (e) {
+      return Left(_fail(e));
     }
   }
 }

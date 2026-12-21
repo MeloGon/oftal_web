@@ -1,72 +1,52 @@
+import 'package:oftal_web/core/data/datasources/remote/users_remote_datasource.dart';
 import 'package:oftal_web/core/data/providers/infrastructure_providers.dart';
-import 'package:oftal_web/core/enums/enums.dart';
-import 'package:oftal_web/features/settings/viewmodels/users_management_state.dart';
-import 'package:oftal_web/shared/models/snackbar_config_model.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 part 'users_management_provider.g.dart';
 
+typedef UsersState = ({List<ManagedUser> users, bool loading, bool loaded, String? error});
+
+/// Usuarios (= `UsersStore` de Angular). Las acciones devuelven el error o null.
 @riverpod
 class UsersManagement extends _$UsersManagement {
+  UsersRemoteDataSource get _ds => ref.read(usersRemoteDataSourceProvider);
+
   @override
-  UsersManagementState build() {
-    Future.microtask(loadUsers);
-    return const UsersManagementState();
+  UsersState build() {
+    Future.microtask(load);
+    return (users: const [], loading: false, loaded: false, error: null);
   }
 
-  Future<void> loadUsers() async {
-    state = state.copyWith(isLoading: true);
-    final result = await ref.read(userAdminRepositoryProvider).listUsers();
-
-    result.fold(
-      (failure) => state = state.copyWith(
-        isLoading: false,
-        errorMessage: failure.message,
-        snackbarConfig: SnackbarConfigModel(
-          title: 'Error',
-          type: SnackbarEnum.error,
-        ),
-      ),
-      (users) => state = state.copyWith(isLoading: false, users: users),
-    );
+  Future<void> load() async {
+    state = (users: state.users, loading: true, loaded: state.loaded, error: null);
+    try {
+      final users = await _ds.list()
+        ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+      if (ref.mounted) state = (users: users, loading: false, loaded: true, error: null);
+    } catch (e) {
+      if (ref.mounted) state = (users: state.users, loading: false, loaded: true, error: _msg(e));
+    }
   }
 
-  Future<bool> resetPassword({
-    required String userId,
-    required String newPassword,
-  }) async {
-    state = state.copyWith(isLoading: true);
-    final result = await ref
-        .read(userAdminRepositoryProvider)
-        .resetPassword(userId: userId, newPassword: newPassword);
+  static String _msg(Object e) => e.toString().replaceFirst(RegExp(r'^Exception: '), '');
 
-    return result.fold(
-      (failure) {
-        state = state.copyWith(
-          isLoading: false,
-          errorMessage: failure.message,
-          snackbarConfig: SnackbarConfigModel(
-            title: 'Error',
-            type: SnackbarEnum.error,
-          ),
-        );
-        return false;
-      },
-      (_) {
-        state = state.copyWith(
-          isLoading: false,
-          errorMessage: 'Contraseña actualizada correctamente.',
-          snackbarConfig: SnackbarConfigModel(
-            title: 'Éxito',
-            type: SnackbarEnum.success,
-          ),
-        );
-        return true;
-      },
-    );
+  Future<String?> _run(Future<void> Function() action) async {
+    try {
+      await action();
+      await load();
+      return null;
+    } catch (e) {
+      return _msg(e);
+    }
   }
 
-  void clearErrorMessage() {
-    state = state.copyWith(errorMessage: '', snackbarConfig: null);
-  }
+  Future<String?> create({required String name, required String email, required String password, required String branch, required String role}) =>
+      _run(() => _ds.create(name: name, email: email, password: password, branch: branch, role: role));
+
+  Future<String?> update(String id, {required String name, required String branch, required String role}) =>
+      _run(() => _ds.update(id, name: name, branch: branch, role: role));
+
+  Future<String?> setActive(String id, bool active) => _run(() => _ds.setActive(id, active));
+
+  Future<String?> resetPassword(String id, String password) => _run(() => _ds.resetPassword(id, password));
 }
