@@ -18,7 +18,34 @@ abstract final class AppTheme {
     return ShadThemeData(
       brightness: brightness,
       radius: AppRadius.md,
+      disableSecondaryBorder: true,
       textTheme: ShadTextTheme.fromGoogleFont(GoogleFonts.geist),
+      // Foco en el mismo borde (sin anillo exterior desplazado que se recorta).
+      decoration: ShadDecoration(
+        focusedBorder: ShadBorder.all(
+          color: c.ring,
+          radius: AppRadius.md,
+          width: 2,
+        ),
+        errorBorder: ShadBorder.all(
+          color: c.danger,
+          radius: AppRadius.md,
+          width: 1,
+          padding: const EdgeInsets.all(1),
+        ),
+      ),
+      inputTheme: ShadInputTheme(
+        padding: EdgeInsets.symmetric(horizontal: 12, vertical: compact ? 4 : 6),
+        decoration: ShadDecoration(
+          color: c.inputBackground,
+          border: ShadBorder.all(
+            width: 1,
+            color: c.border,
+            radius: AppRadius.md,
+            padding: const EdgeInsets.all(1),
+          ),
+        ),
+      ),
       // Controles de 36 px (32 en densidad compacta), igual que `--onv-control-h`.
       buttonSizesTheme: ShadButtonSizesTheme(
         regular: ShadButtonSizeTheme(

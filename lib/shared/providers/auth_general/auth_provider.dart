@@ -45,7 +45,10 @@ class Auth extends Notifier<AuthState> {
         final userId = event.session?.user.id;
         if (userId != null && state.profile?.id != userId) {
           Future.microtask(() async {
-            await _fetchUserProfile(userId);
+            await _fetchUserProfile(
+              userId,
+              fallbackEmail: event.session?.user.email,
+            );
             state = state.copyWith(
               token: event.session?.accessToken,
               status: AuthStatus.authenticated,
@@ -57,16 +60,28 @@ class Auth extends Notifier<AuthState> {
     }
   }
 
-  Future<ProfileModel?> _fetchUserProfile(String userId) async {
+  Future<ProfileModel?> _fetchUserProfile(
+    String userId, {
+    String? fallbackEmail,
+  }) async {
     try {
       final response = await supabase.Supabase.instance.client
           .from('perfiles')
           .select()
           .eq('id', userId);
       if (response.isEmpty) return null;
-      final profile = ProfileModel.fromJson(
+      final raw = ProfileModel.fromJson(
         Map<String, Object?>.from(response.first),
       );
+      final sessionEmail =
+          fallbackEmail ??
+          supabase.Supabase.instance.client.auth.currentUser?.email;
+      final profile =
+          (raw.email == null || raw.email!.trim().isEmpty) &&
+              sessionEmail != null &&
+              sessionEmail.trim().isNotEmpty
+          ? raw.copyWith(email: sessionEmail.trim())
+          : raw;
       await LocalStorage.saveProfile(profile);
       state = state.copyWith(profile: profile);
       return profile;
@@ -94,7 +109,10 @@ class Auth extends Notifier<AuthState> {
     );
 
     if (newUserId != null && newUserId.isNotEmpty) {
-      await _fetchUserProfile(newUserId);
+      await _fetchUserProfile(
+        newUserId,
+        fallbackEmail: loginResponse.user?.email ?? email,
+      );
     }
 
     state = state.copyWith(status: AuthStatus.authenticated);
@@ -109,17 +127,24 @@ class Auth extends Notifier<AuthState> {
       return false;
     }
 
+    final sessionEmail = session.user.email?.trim();
     final cached = await LocalStorage.getProfile();
     if (cached.id == session.user.id) {
+      final hydrated =
+          (cached.email == null || cached.email!.trim().isEmpty) &&
+              sessionEmail != null &&
+              sessionEmail.isNotEmpty
+          ? cached.copyWith(email: sessionEmail)
+          : cached;
       state = state.copyWith(
         token: session.accessToken,
-        profile: cached,
+        profile: hydrated,
       );
     } else {
       state = state.copyWith(token: session.accessToken);
     }
 
-    await _fetchUserProfile(session.user.id);
+    await _fetchUserProfile(session.user.id, fallbackEmail: sessionEmail);
     state = state.copyWith(status: AuthStatus.authenticated);
     return true;
   }

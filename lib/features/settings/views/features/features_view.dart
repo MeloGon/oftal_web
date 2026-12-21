@@ -36,10 +36,18 @@ class _FeaturesViewState extends ConsumerState<FeaturesView> {
             protectSettings: nextSettings,
             protectDashboard: nextDashboard,
           );
+      if (nextSettings || nextDashboard) {
+        // Igual que `oftal_react`: al activar un bloqueo dentro de Funcionalidades
+        // dejamos la sesión desbloqueada hasta salir de la zona protegida o 5 min de inactividad.
+        ref.read(securityLockProvider.notifier).unlock();
+      }
       await ref.read(authProvider.notifier).updateSecurityLocks(
             protectSettings: nextSettings,
             protectDashboard: nextDashboard,
           );
+      if (!nextSettings && !nextDashboard) {
+        ref.read(securityLockProvider.notifier).lock();
+      }
       if (mounted) {
         showToast(context, tone: ToastTone.success, title: successTitle);
       }

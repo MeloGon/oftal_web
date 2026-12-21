@@ -35,102 +35,115 @@ class _LoginViewState extends ConsumerState<LoginView> {
     });
 
     final c = context.colors;
+    final wide = MediaQuery.sizeOf(context).width >= 1024;
+    final compact = context.compact;
     void submit() => loginNotifier.onFormSubmit(
       isValid: _formKey.currentState?.validate() ?? false,
     );
 
-    return ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 380),
-      child: ShadForm(
-        key: _formKey,
-        autovalidateMode: ShadAutovalidateMode.onUserInteraction,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: AppSpace.s5,
-          children: [
-            // ─── Encabezado ──────────────────────────────
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+    return Center(
+      child: SingleChildScrollView(
+        padding: EdgeInsets.all(wide ? AppSpace.s12 : AppSpace.s6),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 380),
+          child: ShadForm(
+            key: _formKey,
+            autovalidateMode: ShadAutovalidateMode.onUserInteraction,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: AppSpace.s5,
               children: [
-                const BrandMark(size: 48),
-                const SizedBox(height: AppSpace.s5),
-                Text(
-                  'Inicia sesión',
-                  style: AppText.title.copyWith(color: c.foreground),
+                // ─── Encabezado ──────────────────────────────
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const BrandMark(size: 48),
+                    const SizedBox(height: AppSpace.s5),
+                    Text(
+                      'Inicia sesión',
+                      style: AppText.title.copyWith(color: c.foreground),
+                    ),
+                    const SizedBox(height: AppSpace.s1),
+                    Text(
+                      'Usa el correo que te dio tu administrador.',
+                      style: AppText.body.copyWith(color: c.mutedForeground),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: AppSpace.s1),
-                Text(
-                  'Usa el correo que te dio tu administrador.',
-                  style: AppText.body.copyWith(color: c.mutedForeground),
+
+                // ─── Campos ──────────────────────────────────
+                ShadInputFormField(
+                  label: const Text('Correo electrónico'),
+                  placeholder: const Text('nombre@optinova.pe'),
+                  leading: Icon(
+                    LucideIcons.mail,
+                    size: AppSizes.icon,
+                    color: c.mutedForeground,
+                  ),
+                  controller: loginNotifier.emailController,
+                  keyboardType: TextInputType.emailAddress,
+                  onSubmitted: (_) => submit(),
+                  validator: (value) {
+                    if (!EmailValidator.validate(value)) {
+                      return AppStrings.emailInvalid;
+                    }
+                    return null;
+                  },
+                ),
+                ShadInputFormField(
+                  obscureText: loginState.isPasswordVisible,
+                  padding: EdgeInsets.fromLTRB(
+                    12,
+                    compact ? 1 : 3,
+                    5,
+                    compact ? 1 : 3,
+                  ),
+                  leading: Icon(
+                    LucideIcons.lock,
+                    size: AppSizes.icon,
+                    color: c.mutedForeground,
+                  ),
+                  trailing: ShadButton.ghost(
+                    width: 22,
+                    height: 22,
+                    padding: EdgeInsets.zero,
+                    onPressed: loginNotifier.togglePasswordVisibility,
+                    child: Icon(
+                      loginState.isPasswordVisible
+                          ? LucideIcons.eye
+                          : LucideIcons.eyeOff,
+                      size: AppSizes.icon,
+                      color: c.mutedForeground,
+                    ),
+                  ),
+                  label: const Text('Contraseña'),
+                  controller: loginNotifier.passwordController,
+                  onSubmitted: (_) => submit(),
+                  validator: (value) {
+                    if (value.isEmpty) return AppStrings.passwordRequired;
+                    if (value.length < 6) {
+                      return AppStrings.passwordMinLength;
+                    }
+                    return null;
+                  },
+                ),
+
+                // ─── Ingresar ────────────────────────────────
+                ShadButton(
+                  height: AppSizes.controlLg,
+                  enabled: !(loginState.isLoading),
+                  onPressed: loginState.isLoading ? null : submit,
+                  leading: loginState.isLoading
+                      ? AppSpinner(size: 16, color: c.primaryForeground)
+                      : null,
+                  trailing: loginState.isLoading
+                      ? null
+                      : const Icon(LucideIcons.arrowRight, size: AppSizes.icon),
+                  child: Text(loginState.isLoading ? 'Ingresando…' : 'Ingresar'),
                 ),
               ],
             ),
-
-            // ─── Campos ──────────────────────────────────
-            ShadInputFormField(
-              label: const Text('Correo electrónico'),
-              placeholder: const Text('nombre@optinova.pe'),
-              leading: Icon(
-                LucideIcons.mail,
-                size: AppSizes.icon,
-                color: c.mutedForeground,
-              ),
-              controller: loginNotifier.emailController,
-              keyboardType: TextInputType.emailAddress,
-              onSubmitted: (_) => submit(),
-              validator: (value) {
-                if (!EmailValidator.validate(value)) {
-                  return AppStrings.emailInvalid;
-                }
-                return null;
-              },
-            ),
-            ShadInputFormField(
-              obscureText: loginState.isPasswordVisible,
-              leading: Icon(
-                LucideIcons.lock,
-                size: AppSizes.icon,
-                color: c.mutedForeground,
-              ),
-              trailing: ShadButton.ghost(
-                width: 26,
-                height: 26,
-                padding: EdgeInsets.zero,
-                onPressed: loginNotifier.togglePasswordVisibility,
-                child: Icon(
-                  loginState.isPasswordVisible
-                      ? LucideIcons.eye
-                      : LucideIcons.eyeOff,
-                  size: AppSizes.icon,
-                  color: c.mutedForeground,
-                ),
-              ),
-              label: const Text('Contraseña'),
-              controller: loginNotifier.passwordController,
-              onSubmitted: (_) => submit(),
-              validator: (value) {
-                if (value.isEmpty) return AppStrings.passwordRequired;
-                if (value.length < 6) {
-                  return AppStrings.passwordMinLength;
-                }
-                return null;
-              },
-            ),
-
-            // ─── Ingresar ────────────────────────────────
-            ShadButton(
-              height: AppSizes.controlLg,
-              enabled: !(loginState.isLoading),
-              onPressed: loginState.isLoading ? null : submit,
-              leading: loginState.isLoading
-                  ? AppSpinner(size: 16, color: c.primaryForeground)
-                  : null,
-              trailing: loginState.isLoading
-                  ? null
-                  : const Icon(LucideIcons.arrowRight, size: AppSizes.icon),
-              child: Text(loginState.isLoading ? 'Ingresando…' : 'Ingresar'),
-            ),
-          ],
+          ),
         ),
       ),
     );
